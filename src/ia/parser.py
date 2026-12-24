@@ -19,6 +19,8 @@ class Parser:
             return self._let(self._previous())
         if self._match("FN"):
             return self._function(self._previous())
+        if self._match("EXPORT"):
+            return self._export(self._previous())
         if self._match("CLASS"):
             return self._class(self._previous())
         if self._match("IF"):
@@ -82,6 +84,15 @@ class Parser:
         return nodes.FunctionDeclaration(
             name.value, parameters, body, keyword.line
         )
+
+    def _export(self, keyword: Token) -> nodes.ExportStatement:
+        declaration = self._statement()
+        if not isinstance(
+            declaration,
+            (nodes.LetStatement, nodes.FunctionDeclaration, nodes.ClassDeclaration),
+        ):
+            raise self._error(keyword, "Seules les déclarations peuvent être exportées")
+        return nodes.ExportStatement(declaration, keyword.line)
 
     def _anonymous_function(self, keyword: Token) -> nodes.FunctionExpression:
         parameters = self._parameters()
@@ -337,6 +348,10 @@ class Parser:
         if self._match("THIS"):
             token = self._previous()
             return nodes.Variable("this", token.line)
+        if self._match("IMPORT"):
+            token = self._previous()
+            path = self._consume("STRING", "Chemin de module attendu après 'import'")
+            return nodes.ImportExpression(path.value, token.line)
         if self._match("IDENT"):
             token = self._previous()
             return nodes.Variable(token.value, token.line)

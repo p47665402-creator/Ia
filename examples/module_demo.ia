@@ -1,0 +1,7 @@
+let math = import "math.ia";
+
+print math.add(2, 3);
+print math.square(4);
+print math.pi;
+print sqrt(16);
+print sum([1, 2, 3]);

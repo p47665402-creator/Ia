@@ -1,0 +1,9 @@
+export let pi = 3.14159;
+
+export fn add(a, b) {
+  return a + b;
+}
+
+export fn square(x) {
+  return x * x;
+}

@@ -23,21 +23,23 @@ Exécutez les exemples complets :
 PYTHONPATH=src python3 -m ia examples/general.ia
 PYTHONPATH=src python3 -m ia examples/extended.ia
 PYTHONPATH=src python3 -m ia examples/sum.ia
+PYTHONPATH=src python3 -m ia examples/module_demo.ia
 ```
 
-Le dernier exemple demande deux entiers au clavier et affiche leur somme.
+L’exemple `sum.ia` demande deux entiers au clavier et affiche leur somme. L’exemple `module_demo.ia` illustre les imports, les exports et les fonctions mathématiques.
 
 ### Fonctionnalités disponibles
 
 - variables, affectations, nombres, chaînes, booléens et `none` ;
 - fonctions, paramètres, retour, récursion, closures et fonctions anonymes ;
 - classes, constructeurs `init`, méthodes, propriétés, `this` et héritage avec `extends` ;
+- modules avec `import` et `export`, imports relatifs limités à la racine du projet, cache et détection des cycles ;
 - exceptions avec `try`, `catch`, `finally` et `throw` ;
 - compréhensions de tableaux avec filtre optionnel ;
 - `if`, `else`, `while`, `for`, `break` et `continue` ;
 - tableaux, dictionnaires, indexation et affectation indexée ;
 - opérateurs arithmétiques, comparaisons, `and`, `or`, `not` et `!` ;
-- fonctions standard : `input`, `len`, `push`, `pop`, `range`, `str`, `int`, `float`, `bool`, `keys`, `values` et `type`.
+- fonctions standard : `input`, `len`, `push`, `pop`, `range`, `str`, `int`, `float`, `bool`, `keys`, `values`, `type`, `abs`, `sum`, `min`, `max` et `sqrt`.
 
 Le langage généraliste nécessite Python 3.10 ou supérieur et aucune dépendance externe. Il s’agit d’un socle généraliste en construction, pas encore d’un remplacement complet de C ou Python.
 

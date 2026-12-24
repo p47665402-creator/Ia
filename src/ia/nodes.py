@@ -68,6 +68,12 @@ class CallExpression(Expression):
 
 
 @dataclass(frozen=True)
+class ImportExpression(Expression):
+    path: str
+    line: int
+
+
+@dataclass(frozen=True)
 class IndexExpression(Expression):
     object: Expression
     index: Expression
@@ -133,6 +139,12 @@ class ClassDeclaration(Statement):
     name: str
     superclass: Expression | None
     methods: tuple[FunctionDeclaration, ...]
+    line: int
+
+
+@dataclass(frozen=True)
+class ExportStatement(Statement):
+    declaration: LetStatement | FunctionDeclaration | ClassDeclaration
     line: int
 
 
