@@ -33,9 +33,10 @@ PYTHONPATH=src python3 -m ia examples/generators.ia
 PYTHONPATH=src python3 -m ia examples/stdlib.ia
 PYTHONPATH=src python3 -m ia examples/advanced_classes.ia
 PYTHONPATH=src python3 -m ia examples/custom_exceptions.ia
+PYTHONPATH=src python3 -m ia examples/dict_comprehension.ia
 ```
 
-L’exemple `sum.ia` demande deux entiers au clavier et affiche leur somme. L’exemple `module_demo.ia` illustre les imports, les exports et les fonctions mathématiques. Les exemples `collections.ia`, `iterators.ia` et `for_in.ia` illustrent les collections, les chaînes et l’itération. L’exemple `type_annotations.ia` illustre les annotations de types. L’exemple `sets_tuples.ia` illustre les tuples et les sets. L’exemple `generators.ia` illustre les generators paresseux avec `yield`. L’exemple `stdlib.ia` illustre les modules standard. L’exemple `advanced_classes.ia` illustre `super`, les interfaces et les classes abstraites. L’exemple `custom_exceptions.ia` illustre les exceptions personnalisées.
+L’exemple `sum.ia` demande deux entiers au clavier et affiche leur somme. L’exemple `module_demo.ia` illustre les imports, les exports et les fonctions mathématiques. Les exemples `collections.ia`, `iterators.ia` et `for_in.ia` illustrent les collections, les chaînes et l’itération. L’exemple `type_annotations.ia` illustre les annotations de types. L’exemple `sets_tuples.ia` illustre les tuples et les sets. L’exemple `generators.ia` illustre les generators paresseux avec `yield`. L’exemple `stdlib.ia` illustre les modules standard. L’exemple `advanced_classes.ia` illustre `super`, les interfaces et les classes abstraites. L’exemple `custom_exceptions.ia` illustre les exceptions personnalisées. L’exemple `dict_comprehension.ia` illustre les comprehensions de dictionnaires.
 
 ### Fonctionnalités disponibles
 
@@ -47,7 +48,7 @@ L’exemple `sum.ia` demande deux entiers au clavier et affiche leur somme. L’
 - modules avec `import` et `export`, imports relatifs limités à la racine du projet, cache et détection des cycles ;
 - exceptions avec `try`, `catch`, `finally` et `throw` ;
 - exceptions personnalisées avec `class MonError extends Exception` et la propriété `message` ;
-- compréhensions de tableaux avec filtre optionnel ;
+- compréhensions de tableaux et dictionnaires avec filtre optionnel (`[x for x in ...]`, `{cle: valeur for x in ...}`) ;
 - `if`, `else`, `while`, `for`, `for...in`, `break` et `continue` ;
 - tableaux, dictionnaires, indexation et affectation indexée ;
 - tuples immuables avec syntaxe `(a, b)` et sets sans doublons avec `{a, b}` ou `set(...)` ;

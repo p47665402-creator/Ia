@@ -522,7 +522,20 @@ class Parser:
             return nodes.DictionaryLiteral((), brace.line)
         first = self._expression()
         if self._match("COLON"):
-            entries = [(first, self._expression())]
+            key = first
+            value = self._expression()
+            if self._match("FOR"):
+                name = self._consume("IDENT", "Nom de variable de comprehension attendu")
+                self._consume("IN", "'in' attendu dans la comprehension")
+                iterable = self._expression()
+                condition = None
+                if self._match("IF"):
+                    condition = self._expression()
+                self._consume("RBRACE", "'}' attendu après la comprehension")
+                return nodes.DictionaryComprehensionExpression(
+                    key, value, name.value, iterable, condition, brace.line
+                )
+            entries = [(key, value)]
             while self._match("COMMA"):
                 if self._check("RBRACE"):
                     break

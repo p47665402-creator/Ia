@@ -57,6 +57,16 @@ class ComprehensionExpression(Expression):
 
 
 @dataclass(frozen=True)
+class DictionaryComprehensionExpression(Expression):
+    key: Expression
+    value: Expression
+    name: str
+    iterable: Expression
+    condition: Expression | None
+    line: int
+
+
+@dataclass(frozen=True)
 class DictionaryLiteral(Expression):
     entries: tuple[tuple[Expression, Expression], ...]
     line: int
