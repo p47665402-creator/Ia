@@ -69,6 +69,11 @@ class Instance:
 
 
 @dataclass
+class SetValue:
+    values: list[Any]
+
+
+@dataclass
 class BoundMethod:
     instance: Instance
     function: Function
@@ -97,7 +102,9 @@ def is_truthy(value: Any) -> bool:
         return False
     if isinstance(value, (int, float)) and not isinstance(value, bool) and value == 0:
         return False
-    if isinstance(value, (str, list, dict)) and len(value) == 0:
+    if isinstance(value, (str, list, dict, tuple)) and len(value) == 0:
+        return False
+    if isinstance(value, SetValue) and not value.values:
         return False
     return True
 
@@ -113,11 +120,22 @@ def format_value(value: Any) -> str:
         return value
     if isinstance(value, list):
         return "[" + ", ".join(format_repr(item) for item in value) + "]"
+    if isinstance(value, tuple):
+        if not value:
+            return "()"
+        items = ", ".join(format_repr(item) for item in value)
+        if len(value) == 1:
+            items += ","
+        return "(" + items + ")"
     if isinstance(value, dict):
         return "{" + ", ".join(
             f"{format_repr(key)}: {format_repr(item)}"
             for key, item in value.items()
         ) + "}"
+    if isinstance(value, SetValue):
+        if not value.values:
+            return "set()"
+        return "{" + ", ".join(format_repr(item) for item in value.values) + "}"
     if isinstance(value, Function):
         return f"<fn {value.name}>"
     if isinstance(value, Builtin):
@@ -209,6 +227,10 @@ class Interpreter:
             "push": Builtin("push", self._builtin_push),
             "pop": Builtin("pop", self._builtin_pop),
             "range": Builtin("range", self._builtin_range),
+            "set": Builtin("set", self._builtin_set),
+            "tuple": Builtin("tuple", self._builtin_tuple),
+            "add": Builtin("add", self._builtin_add),
+            "remove": Builtin("remove", self._builtin_remove),
             "str": Builtin("str", self._builtin_str),
             "int": Builtin("int", self._builtin_int),
             "float": Builtin("float", self._builtin_float),
@@ -366,6 +388,16 @@ class Interpreter:
                 raise IaRuntimeError(
                     f"Type incompatible: attendu 'array', obtenu '{self._type_name(value)}' (ligne {line})"
                 )
+        elif type_name == "tuple":
+            if not isinstance(value, tuple):
+                raise IaRuntimeError(
+                    f"Type incompatible: attendu 'tuple', obtenu '{self._type_name(value)}' (ligne {line})"
+                )
+        elif type_name == "set":
+            if not isinstance(value, SetValue):
+                raise IaRuntimeError(
+                    f"Type incompatible: attendu 'set', obtenu '{self._type_name(value)}' (ligne {line})"
+                )
         elif type_name == "dictionary":
             if not isinstance(value, dict):
                 raise IaRuntimeError(
@@ -409,6 +441,10 @@ class Interpreter:
             return "string"
         if isinstance(value, list):
             return "array"
+        if isinstance(value, tuple):
+            return "tuple"
+        if isinstance(value, SetValue):
+            return "set"
         if isinstance(value, dict):
             return "dictionary"
         if isinstance(value, ClassValue):
@@ -465,7 +501,9 @@ class Interpreter:
         iterable = self._evaluate(statement.iterable, environment)
         if isinstance(iterable, dict):
             values = list(iterable.keys())
-        elif isinstance(iterable, (list, str)):
+        elif isinstance(iterable, SetValue):
+            values = list(iterable.values)
+        elif isinstance(iterable, (list, tuple, str)):
             values = iterable
         else:
             raise IaRuntimeError(
@@ -523,6 +561,17 @@ class Interpreter:
             return self._load_module(expression.path, expression.line)
         if isinstance(expression, nodes.ArrayLiteral):
             return [self._evaluate(item, environment) for item in expression.items]
+        if isinstance(expression, nodes.TupleLiteral):
+            return tuple(
+                self._evaluate(item, environment) for item in expression.items
+            )
+        if isinstance(expression, nodes.SetLiteral):
+            result = SetValue([])
+            for item_expression in expression.items:
+                item = self._evaluate(item_expression, environment)
+                if not self._set_contains(result, item):
+                    result.values.append(item)
+            return result
         if isinstance(expression, nodes.ComprehensionExpression):
             return self._comprehension(expression, environment)
         if isinstance(expression, nodes.DictionaryLiteral):
@@ -616,7 +665,9 @@ class Interpreter:
         iterable = self._evaluate(expression.iterable, environment)
         if isinstance(iterable, dict):
             values = list(iterable.keys())
-        elif isinstance(iterable, (list, str)):
+        elif isinstance(iterable, SetValue):
+            values = list(iterable.values)
+        elif isinstance(iterable, (list, tuple, str)):
             values = iterable
         else:
             raise IaRuntimeError(
@@ -815,7 +866,7 @@ class Interpreter:
                 raise IaRuntimeError(
                     f"Clé de dictionnaire non hachable (ligne {line})"
                 ) from error
-        if isinstance(object_value, (list, str)):
+        if isinstance(object_value, (list, tuple, str)):
             self._require_integer(index, line)
             normalized = index if index >= 0 else len(object_value) + index
             if normalized < 0 or normalized >= len(object_value):
@@ -870,15 +921,27 @@ class Interpreter:
             return left > right
         return left >= right
 
-    @staticmethod
-    def _equal(left: Any, right: Any) -> bool:
-        if Interpreter._is_number(left) and Interpreter._is_number(right):
+    def _set_contains(self, set_value: SetValue, value: Any) -> bool:
+        return any(self._equal(value, existing) for existing in set_value.values)
+
+    def _equal(self, left: Any, right: Any) -> bool:
+        if self._is_number(left) and self._is_number(right):
             return left == right
         identity_types = (Function, Builtin, ClassValue, Instance, BoundMethod)
         if isinstance(left, identity_types) or isinstance(right, identity_types):
             return left is right
+        if isinstance(left, SetValue) or isinstance(right, SetValue):
+            if not isinstance(left, SetValue) or not isinstance(right, SetValue):
+                return False
+            if len(left.values) != len(right.values):
+                return False
+            return all(self._set_contains(right, item) for item in left.values)
         if type(left) is not type(right):
             return False
+        if isinstance(left, tuple):
+            return len(left) == len(right) and all(
+                self._equal(a, b) for a, b in zip(left, right)
+            )
         return left == right
 
     @staticmethod
@@ -1025,7 +1088,9 @@ class Interpreter:
     def _builtin_contains(self, arguments: list[Any], line: int) -> bool:
         self._arity("contains", arguments, line, 2)
         container, value = arguments
-        if not isinstance(container, (list, str, dict)):
+        if isinstance(container, SetValue):
+            return self._set_contains(container, value)
+        if not isinstance(container, (list, tuple, str, dict)):
             raise IaRuntimeError(f"'contains' attend une collection (ligne {line})")
         try:
             return value in container
@@ -1123,9 +1188,11 @@ class Interpreter:
     def _builtin_len(self, arguments: list[Any], line: int) -> int:
         self._arity("len", arguments, line, 1)
         value = arguments[0]
-        if isinstance(value, (str, list, dict)):
+        if isinstance(value, SetValue):
+            return len(value.values)
+        if isinstance(value, (str, list, dict, tuple)):
             return len(value)
-        raise IaRuntimeError(f"'len' attend une chaîne, un tableau ou un dictionnaire (ligne {line})")
+        raise IaRuntimeError(f"'len' attend une chaîne, un tableau, un tuple, un set ou un dictionnaire (ligne {line})")
 
     def _builtin_input(self, arguments: list[Any], line: int) -> str:
         self._arity("input", arguments, line, 0, 1)
@@ -1175,6 +1242,51 @@ class Interpreter:
         if size > 100000:
             raise IaRuntimeError(f"'range' est limité à 100000 éléments (ligne {line})")
         return list(values)
+
+    def _iterable_to_list(self, value: Any, name: str, line: int) -> list[Any]:
+        if isinstance(value, SetValue):
+            return list(value.values)
+        if isinstance(value, dict):
+            return list(value.keys())
+        if isinstance(value, (list, tuple, str)):
+            return list(value)
+        raise IaRuntimeError(f"'{name}' attend une collection itérable (ligne {line})")
+
+    def _builtin_set(self, arguments: list[Any], line: int) -> SetValue:
+        self._arity("set", arguments, line, 0, 1)
+        result = SetValue([])
+        if not arguments:
+            return result
+        for value in self._iterable_to_list(arguments[0], "set", line):
+            if not self._set_contains(result, value):
+                result.values.append(value)
+        return result
+
+    def _builtin_tuple(self, arguments: list[Any], line: int) -> tuple[Any, ...]:
+        self._arity("tuple", arguments, line, 0, 1)
+        if not arguments:
+            return ()
+        return tuple(self._iterable_to_list(arguments[0], "tuple", line))
+
+    def _builtin_add(self, arguments: list[Any], line: int) -> None:
+        self._arity("add", arguments, line, 2)
+        set_value, value = arguments
+        if not isinstance(set_value, SetValue):
+            raise IaRuntimeError(f"'add' attend un set en premier argument (ligne {line})")
+        if not self._set_contains(set_value, value):
+            set_value.values.append(value)
+        return None
+
+    def _builtin_remove(self, arguments: list[Any], line: int) -> None:
+        self._arity("remove", arguments, line, 2)
+        set_value, value = arguments
+        if not isinstance(set_value, SetValue):
+            raise IaRuntimeError(f"'remove' attend un set en premier argument (ligne {line})")
+        for index, existing in enumerate(set_value.values):
+            if self._equal(value, existing):
+                set_value.values.pop(index)
+                return None
+        raise IaRuntimeError(f"Valeur absente du set (ligne {line})")
 
     def _builtin_str(self, arguments: list[Any], line: int) -> str:
         self._arity("str", arguments, line, 1)
@@ -1237,6 +1349,10 @@ class Interpreter:
             return "string"
         if isinstance(value, list):
             return "array"
+        if isinstance(value, tuple):
+            return "tuple"
+        if isinstance(value, SetValue):
+            return "set"
         if isinstance(value, dict):
             return "dictionary"
         if isinstance(value, ClassValue):

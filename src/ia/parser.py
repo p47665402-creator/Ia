@@ -394,13 +394,25 @@ class Parser:
         if self._match("FN"):
             return self._anonymous_function(self._previous())
         if self._match("LPAREN"):
-            expression = self._expression()
+            token = self._previous()
+            if self._check("RPAREN"):
+                self._advance()
+                return nodes.TupleLiteral((), token.line)
+            first = self._expression()
+            if self._match("COMMA"):
+                items = [first]
+                while not self._check("RPAREN"):
+                    items.append(self._expression())
+                    if not self._match("COMMA"):
+                        break
+                self._consume("RPAREN", "')' attendu après le tuple")
+                return nodes.TupleLiteral(tuple(items), token.line)
             self._consume("RPAREN", "')' attendu")
-            return expression
+            return first
         if self._match("LBRACKET"):
             return self._array(self._previous())
         if self._match("LBRACE"):
-            return self._dictionary(self._previous())
+            return self._brace_literal(self._previous())
         raise self._error(self._peek(), "Expression attendue")
 
     def _array(self, brace: Token) -> nodes.Expression:
@@ -427,20 +439,28 @@ class Parser:
         self._consume("RBRACKET", "']' attendu après les éléments")
         return nodes.ArrayLiteral(tuple(items), brace.line)
 
-    def _dictionary(self, brace: Token) -> nodes.DictionaryLiteral:
-        entries = []
-        if not self._check("RBRACE"):
-            while True:
-                key = self._expression()
-                self._consume("COLON", "':' attendu après la clé")
-                value = self._expression()
-                entries.append((key, value))
-                if not self._match("COMMA"):
-                    break
+    def _brace_literal(self, brace: Token) -> nodes.Expression:
+        if self._check("RBRACE"):
+            self._advance()
+            return nodes.DictionaryLiteral((), brace.line)
+        first = self._expression()
+        if self._match("COLON"):
+            entries = [(first, self._expression())]
+            while self._match("COMMA"):
                 if self._check("RBRACE"):
                     break
-        self._consume("RBRACE", "'}' attendu après le dictionnaire")
-        return nodes.DictionaryLiteral(tuple(entries), brace.line)
+                key = self._expression()
+                self._consume("COLON", "':' attendu après la clé")
+                entries.append((key, self._expression()))
+            self._consume("RBRACE", "'}' attendu après le dictionnaire")
+            return nodes.DictionaryLiteral(tuple(entries), brace.line)
+        items = [first]
+        while self._match("COMMA"):
+            if self._check("RBRACE"):
+                break
+            items.append(self._expression())
+        self._consume("RBRACE", "'}' attendu après le set")
+        return nodes.SetLiteral(tuple(items), brace.line)
 
     def _match(self, *types: str) -> bool:
         for token_type in types:

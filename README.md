@@ -28,9 +28,10 @@ PYTHONPATH=src python3 -m ia examples/collections.ia
 PYTHONPATH=src python3 -m ia examples/iterators.ia
 PYTHONPATH=src python3 -m ia examples/for_in.ia
 PYTHONPATH=src python3 -m ia examples/type_annotations.ia
+PYTHONPATH=src python3 -m ia examples/sets_tuples.ia
 ```
 
-L’exemple `sum.ia` demande deux entiers au clavier et affiche leur somme. L’exemple `module_demo.ia` illustre les imports, les exports et les fonctions mathématiques. Les exemples `collections.ia`, `iterators.ia` et `for_in.ia` illustrent les collections, les chaînes et l’itération. L’exemple `type_annotations.ia` illustre les annotations de types.
+L’exemple `sum.ia` demande deux entiers au clavier et affiche leur somme. L’exemple `module_demo.ia` illustre les imports, les exports et les fonctions mathématiques. Les exemples `collections.ia`, `iterators.ia` et `for_in.ia` illustrent les collections, les chaînes et l’itération. L’exemple `type_annotations.ia` illustre les annotations de types. L’exemple `sets_tuples.ia` illustre les tuples et les sets.
 
 ### Fonctionnalités disponibles
 
@@ -43,12 +44,13 @@ L’exemple `sum.ia` demande deux entiers au clavier et affiche leur somme. L’
 - compréhensions de tableaux avec filtre optionnel ;
 - `if`, `else`, `while`, `for`, `for...in`, `break` et `continue` ;
 - tableaux, dictionnaires, indexation et affectation indexée ;
+- tuples immuables avec syntaxe `(a, b)` et sets sans doublons avec `{a, b}` ou `set(...)` ;
 - opérateurs arithmétiques, comparaisons, `and`, `or`, `not` et `!` ;
 - collections : `map`, `filter`, `reduce`, `sort` et `contains` ;
 - itération : `zip`, `enumerate`, `reverse` et `unique` ;
 - chaînes : `split`, `join`, `replace`, `trim`, `lower` et `upper` ;
 - préfixes et suffixes : `starts_with` et `ends_with` ;
-- fonctions standard : `input`, `len`, `push`, `pop`, `range`, `str`, `int`, `float`, `bool`, `keys`, `values`, `type`, `abs`, `sum`, `min`, `max` et `sqrt`.
+- fonctions standard : `input`, `len`, `push`, `pop`, `range`, `set`, `tuple`, `add`, `remove`, `str`, `int`, `float`, `bool`, `keys`, `values`, `type`, `abs`, `sum`, `min`, `max` et `sqrt`.
 
 Le langage généraliste nécessite Python 3.10 ou supérieur et aucune dépendance externe. Il s’agit d’un socle généraliste en construction, pas encore d’un remplacement complet de C ou Python.
 
