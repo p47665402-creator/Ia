@@ -24,6 +24,8 @@ class Linter:
                 self._check_block(node)
             elif isinstance(node, nodes.DictionaryLiteral):
                 self._check_dictionary(node)
+            elif isinstance(node, (nodes.IfStatement, nodes.WhileStatement)):
+                self._check_constant_condition(node)
         for node, _ in _walk_with_parent(statements):
             if isinstance(
                 node, (nodes.FunctionDeclaration, nodes.FunctionExpression)
@@ -55,6 +57,22 @@ class Linter:
                 terminal = "break"
             elif isinstance(statement, nodes.ContinueStatement):
                 terminal = "continue"
+
+    def _check_constant_condition(
+        self, statement: nodes.IfStatement | nodes.WhileStatement
+    ) -> None:
+        condition = statement.condition
+        if not isinstance(condition, nodes.Literal):
+            return
+        if not isinstance(condition.value, bool):
+            return
+        keyword = "if" if isinstance(statement, nodes.IfStatement) else "while"
+        value = "true" if condition.value else "false"
+        self._issue(
+            condition.line,
+            "CONSTANT_CONDITION",
+            f"Condition constante '{value}' dans '{keyword}'",
+        )
 
     def _check_dictionary(self, dictionary: nodes.DictionaryLiteral) -> None:
         seen = set()
