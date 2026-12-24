@@ -1,7 +1,81 @@
-# Ia
+# Ia Native
 
-Prototype de langage de programmation pour l’intelligence artificielle.
+Ia Native est un prototype complet d’exécution de code machine x86-64 produit directement par une IA, sans interpréteur ni compilateur. Le projet est limité à Linux x86-64 et à un sous-ensemble volontairement très restreint d’instructions et d’appels système.
 
-## Statut
+## Chaîne de sécurité
 
-Le dépôt est en cours d’initialisation. La spécification du langage et son interpréteur seront ajoutés dans une prochaine étape.
+1. Un adaptateur IA, ou le générateur de référence inclus, fournit des octets machine.
+2. `validate_program` vérifie chaque instruction, chaque registre utilisé, chaque adresse et chaque appel système.
+3. `run_validated` revérifie le programme, le charge dans un processus enfant et installe un filtre seccomp.
+4. Le code machine validé ne peut effectuer que `write` sur la sortie standard et `exit`; le filtre autorise aussi `exit_group` pour la terminaison du processus enfant, avec des limites CPU, sortie et core dump.
+
+Le validateur décode les instructions uniquement pour les vérifier. Il ne les traduit pas et ne les exécute pas. Le garde `UD2` placé après `exit` empêche l’exécution des données si l’appel système devait retourner.
+
+## Prérequis
+
+- Linux x86-64
+- Python 3.10 ou supérieur
+- Aucune dépendance Python externe
+
+## Utilisation en ligne de commande
+
+Générer du code machine en hexadécimal :
+
+```bash
+PYTHONPATH=src python3 -m ia_native generate "Bonjour"
+```
+
+Valider du code machine :
+
+```bash
+PYTHONPATH=src python3 -m ia_native validate <code_hexadécimal>
+```
+
+Générer, valider et exécuter un programme :
+
+```bash
+PYTHONPATH=src python3 -m ia_native run $'Bonjour depuis x86-64\n'
+```
+
+Exécuter l’exemple Python :
+
+```bash
+PYTHONPATH=src python3 examples/demo.py
+```
+
+## API Python
+
+```python
+from ia_native import execute_generated_code, generate_program
+
+code = generate_program(["Bonjour\n"])
+result = execute_generated_code(code, timeout=5)
+print(result.output, end="")
+```
+
+Pour brancher un modèle IA, celui-ci doit retourner des octets machine à `execute_generated_code`. Le générateur inclus est un encodeur de référence déterministe, pas un modèle IA.
+
+## Format accepté
+
+Le validateur accepte uniquement :
+
+- `mov eax, imm32`, `mov edi, imm32` et `mov edx, imm32` ;
+- `lea rsi, [rip + disp32]` ;
+- `syscall` pour `write(1, message, longueur)` ou `exit(code)` ;
+- un `UD2` obligatoire après le `exit` final ;
+- des messages UTF-8 contigus, sans caractères de contrôle dangereux.
+
+Toutes les autres instructions, les sauts, les accès mémoire libres, les appels système autres que `write` et `exit`, et les données non référencées sont refusés.
+
+## Tests
+
+```bash
+PYTHONPATH=src python3 -m unittest discover -s tests -v
+PYTHONPATH=src python3 -m compileall -q src
+```
+
+Les tests d’exécution sont ignorés sur les plateformes autres que Linux x86-64. Ils vérifient aussi le rejet des instructions inconnues, des appels système interdits, des adresses invalides et des messages invalides.
+
+## Limites
+
+Ce projet est une démonstration de chaîne native sûre, pas un langage généraliste prêt pour la production. Il ne fournit ni réseau, ni système de fichiers, ni exécution arbitraire. Ne contournez jamais la validation et n’élargissez la liste seccomp sans une nouvelle analyse de sécurité.
