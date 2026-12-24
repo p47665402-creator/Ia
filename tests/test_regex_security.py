@@ -1,4 +1,6 @@
+import sys
 import unittest
+from unittest import mock
 
 from ia import Interpreter, Lexer, Parser, VM, regex_runner
 from ia.compiler import compile_program
@@ -79,6 +81,31 @@ class RegexSecurityTests(unittest.TestCase):
             with self.subTest(timeout=timeout):
                 with self.assertRaises(ValueError):
                     regex_runner.execute_regex("match", "a", "a", timeout=timeout)
+
+    def test_spawn_fallback_without_main_file(self):
+        with mock.patch.object(
+            regex_runner.multiprocessing,
+            "get_all_start_methods",
+            return_value=["spawn"],
+        ):
+            with mock.patch.object(
+                sys.modules["__main__"], "__file__", "<stdin>", create=True
+            ):
+                self.assertTrue(regex_runner.execute_regex("match", "a", "a"))
+
+    def test_spawn_fallback_enforces_timeout(self):
+        with mock.patch.object(
+            regex_runner.multiprocessing,
+            "get_all_start_methods",
+            return_value=["spawn"],
+        ):
+            with mock.patch.object(
+                sys.modules["__main__"], "__file__", "<stdin>", create=True
+            ):
+                with self.assertRaises(regex_runner.RegexTimeoutError):
+                    regex_runner.execute_regex(
+                        "search", "(a+)+$", "a" * 40 + "!"
+                    )
 
 
 if __name__ == "__main__":

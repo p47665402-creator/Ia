@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import json
 import math
 import multiprocessing
 import re
+import subprocess
 import sys
 from typing import Any
 
@@ -66,6 +68,47 @@ def _check_result_size(operation: str, result: Any) -> None:
         raise RegexResultTooLargeError("Regex result too large")
 
 
+def _run_operation(
+    operation: str,
+    pattern: str,
+    text: str,
+    replacement: str | None,
+) -> Any:
+    _limit_worker_resources()
+    regex = re.compile(pattern)
+    if operation == "match":
+        result: Any = regex.match(text) is not None
+    elif operation == "search":
+        match = regex.search(text)
+        result = match.group(0) if match is not None else None
+    elif operation == "replace":
+        if replacement is None:
+            raise ValueError("Replacement missing")
+        if len(text) * len(replacement) > MAX_REGEX_OUTPUT_LENGTH:
+            raise RegexResultTooLargeError("Regex result too large")
+        result = regex.sub(replacement, text)
+    elif operation == "split":
+        result = regex.split(text)
+    else:
+        raise ValueError("Unknown regex operation")
+    _check_result_size(operation, result)
+    return result
+
+
+def _response(
+    operation: str,
+    pattern: str,
+    text: str,
+    replacement: str | None,
+) -> tuple[str, Any]:
+    try:
+        return "ok", _run_operation(operation, pattern, text, replacement)
+    except RegexResultTooLargeError as error:
+        return "large", str(error)
+    except Exception as error:
+        return "error", str(error)
+
+
 def _worker(
     connection: Any,
     operation: str,
@@ -74,37 +117,77 @@ def _worker(
     replacement: str | None,
 ) -> None:
     try:
-        _limit_worker_resources()
-        regex = re.compile(pattern)
-        if operation == "match":
-            result: Any = regex.match(text) is not None
-        elif operation == "search":
-            match = regex.search(text)
-            result = match.group(0) if match is not None else None
-        elif operation == "replace":
-            if replacement is None:
-                raise ValueError("Replacement missing")
-            if len(text) * len(replacement) > MAX_REGEX_OUTPUT_LENGTH:
-                raise RegexResultTooLargeError("Regex result too large")
-            result = regex.sub(replacement, text)
-        elif operation == "split":
-            result = regex.split(text)
-        else:
-            raise ValueError("Unknown regex operation")
-        _check_result_size(operation, result)
-        connection.send(("ok", result))
-    except RegexResultTooLargeError as error:
+        connection.send(
+            _response(operation, pattern, text, replacement)
+        )
+    except Exception:
         try:
-            connection.send(("large", str(error)))
-        except Exception:
-            pass
-    except Exception as error:
-        try:
-            connection.send(("error", str(error)))
+            connection.send(("error", "Regex worker failed"))
         except Exception:
             pass
     finally:
         connection.close()
+
+
+def _handle_response(operation: str, status: str, payload: Any) -> Any:
+    if status == "large":
+        raise RegexResultTooLargeError(payload)
+    if status == "error":
+        raise RegexExecutionError(payload)
+    if status != "ok":
+        raise RegexExecutionError("Invalid regex worker response")
+    _check_result_size(operation, payload)
+    return payload
+
+
+def _execute_with_subprocess(
+    operation: str,
+    pattern: str,
+    text: str,
+    replacement: str | None,
+    timeout: float,
+) -> Any:
+    request = json.dumps(
+        {
+            "operation": operation,
+            "pattern": pattern,
+            "text": text,
+            "replacement": replacement,
+        },
+        ensure_ascii=True,
+    )
+    try:
+        process = subprocess.Popen(
+            [sys.executable, "-m", "ia.regex_worker"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            close_fds=True,
+        )
+    except OSError as error:
+        raise RegexExecutionError(str(error)) from error
+    try:
+        try:
+            stdout, _ = process.communicate(request, timeout=timeout)
+        except subprocess.TimeoutExpired as error:
+            process.kill()
+            process.communicate()
+            raise RegexTimeoutError("Regex execution timed out") from error
+        except OSError as error:
+            raise RegexExecutionError(str(error)) from error
+        if process.returncode != 0:
+            raise RegexExecutionError("Regex worker stopped unexpectedly")
+        try:
+            status, payload = json.loads(stdout)
+        except (TypeError, ValueError) as error:
+            raise RegexExecutionError("Invalid regex worker response") from error
+        return _handle_response(operation, status, payload)
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.communicate()
 
 
 def execute_regex(
@@ -118,13 +201,17 @@ def execute_regex(
         raise ValueError("Regex timeout must be positive and finite")
     methods = multiprocessing.get_all_start_methods()
     main_path = getattr(sys.modules.get("__main__"), "__file__", "")
-    use_spawn = "spawn" in methods and (
-        (main_path and not main_path.startswith("<")) or "fork" not in methods
-    )
-    if use_spawn:
+    has_main_file = bool(main_path) and not main_path.startswith("<")
+    if has_main_file and "spawn" in methods:
         context = multiprocessing.get_context("spawn")
-    else:
+    elif "fork" in methods:
         context = multiprocessing.get_context("fork")
+    elif "spawn" in methods:
+        return _execute_with_subprocess(
+            operation, pattern, text, replacement, timeout
+        )
+    else:
+        raise RegexExecutionError("No supported worker start method")
     receiver, sender = context.Pipe(duplex=False)
     process = context.Process(
         target=_worker,
@@ -143,14 +230,7 @@ def execute_regex(
         except (EOFError, ValueError) as error:
             raise RegexTimeoutError("Regex worker stopped unexpectedly") from error
         process.join()
-        if status == "large":
-            raise RegexResultTooLargeError(payload)
-        if status == "error":
-            raise RegexExecutionError(payload)
-        if status != "ok":
-            raise RegexExecutionError("Invalid regex worker response")
-        _check_result_size(operation, payload)
-        return payload
+        return _handle_response(operation, status, payload)
     finally:
         receiver.close()
         sender.close()
