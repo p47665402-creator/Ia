@@ -22,7 +22,10 @@ Exécutez les exemples complets :
 ```bash
 PYTHONPATH=src python3 -m ia examples/general.ia
 PYTHONPATH=src python3 -m ia examples/extended.ia
+PYTHONPATH=src python3 -m ia examples/sum.ia
 ```
+
+Le dernier exemple demande deux entiers au clavier et affiche leur somme.
 
 ### Fonctionnalités disponibles
 
@@ -34,7 +37,7 @@ PYTHONPATH=src python3 -m ia examples/extended.ia
 - `if`, `else`, `while`, `for`, `break` et `continue` ;
 - tableaux, dictionnaires, indexation et affectation indexée ;
 - opérateurs arithmétiques, comparaisons, `and`, `or`, `not` et `!` ;
-- fonctions standard : `len`, `push`, `pop`, `range`, `str`, `int`, `float`, `bool`, `keys`, `values` et `type`.
+- fonctions standard : `input`, `len`, `push`, `pop`, `range`, `str`, `int`, `float`, `bool`, `keys`, `values` et `type`.
 
 Le langage généraliste nécessite Python 3.10 ou supérieur et aucune dépendance externe. Il s’agit d’un socle généraliste en construction, pas encore d’un remplacement complet de C ou Python.
 
