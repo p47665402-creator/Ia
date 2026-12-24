@@ -43,6 +43,13 @@ jobs:
         run: PYTHONPATH=src python3 -m ia --vm examples/vm.ia
       - name: Run general language example with VM
         run: PYTHONPATH=src python3 -m ia --vm examples/general.ia
+      - name: Run VM language examples
+        run: |
+          for example in advanced_classes collections custom_exceptions dict_comprehension extended for_in generators iterators math_module module_demo sets_tuples stdlib type_annotations; do
+            PYTHONPATH=src python3 -m ia --vm "examples/${example}.ia"
+          done
+      - name: Run interactive sum example with VM
+        run: printf '12\n8\n' | PYTHONPATH=src python3 -m ia --vm examples/sum.ia
       - name: Run sandbox example
         run: PYTHONPATH=src python3 -m ia --sandbox examples/sandbox.ia
       - name: Run general language example

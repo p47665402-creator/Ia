@@ -68,6 +68,93 @@ class CompilerVMTests(unittest.TestCase):
             """
         )
 
+    def test_exceptions_and_finally(self):
+        self.assert_same_as_interpreter(
+            """
+            try { throw "oops"; } catch (e) { print e; } finally { print "finally"; }
+            try { print 1 / 0; } catch (e) { print "caught"; } finally { print "done"; }
+            try {
+              try { throw "inner"; } catch (e) { print e; throw "outer"; }
+              finally { print "inner-finally"; }
+            } catch (e) { print e; } finally { print "outer-finally"; }
+            """
+        )
+
+    def test_exception_control_flow(self):
+        self.assert_same_as_interpreter(
+            """
+            fn f() {
+              try { return 7; } finally { print "cleanup"; }
+            }
+            fn g() {
+              try { throw "x"; } catch (e) { print e; return 3; }
+              finally { print "catch-cleanup"; }
+            }
+            let total = 0;
+            for (let i = 0; i < 4; i = i + 1) {
+              try {
+                if (i == 1) { continue; }
+                if (i == 3) { break; }
+                total = total + i;
+              } finally { print "loop-cleanup"; }
+            }
+            print f();
+            print g();
+            print total;
+            """
+        )
+
+    def test_comprehensions(self):
+        self.assert_same_as_interpreter(
+            """
+            let values = [1, 2, 3, 4];
+            let squares = [x * x for x in values if x % 2 == 0];
+            let mapped = {str(x): x * x for x in values if x > 2};
+            let nested = [[y for y in [1, 2]] for x in [3, 4]];
+            print squares;
+            print mapped;
+            print nested;
+            """
+        )
+
+    def test_type_annotations(self):
+        self.assert_same_as_interpreter(
+            """
+            let x: int = 1;
+            fn add(a: int, b: int): int { return a + b; }
+            fn identity(value: string): string { return value; }
+            print add(x, 2);
+            print identity("ok");
+            """
+        )
+
+    def test_none_type_annotations(self):
+        self.assert_same_as_interpreter(
+            """
+            let nothing: none = none;
+            fn noop(): none { return; }
+            fn implicit(): none { let value = 1; }
+            let anonymous = fn(): none { return; };
+            print nothing;
+            print noop();
+            print implicit();
+            print anonymous();
+            """
+        )
+
+    def test_type_annotation_errors(self):
+        sources = [
+            'let x: int = "s";',
+            'fn f(a: int): int { return "x"; } print f(1);',
+            'fn f(): int { let x = 1; } print f();',
+            'fn f(a: int): int { return a; } print f("x");',
+            'let x: unknown = 1;',
+        ]
+        for source in sources:
+            with self.subTest(source=source):
+                with self.assertRaises(IaRuntimeError):
+                    run_vm(source)
+
     def test_set_literals_operations_and_iteration(self):
         self.assert_same_as_interpreter(
             """
@@ -252,10 +339,6 @@ class CompilerVMTests(unittest.TestCase):
 
     def test_unsupported_features_are_explicit(self):
         sources = [
-            'let math = import "math";',
-            "class A { fn value() { return 1; } }",
-            "let values = [x for x in [1]];",
-            "let value: int = 1;",
             "return 1;",
             "break;",
         ]
@@ -264,9 +347,43 @@ class CompilerVMTests(unittest.TestCase):
                 with self.assertRaises(IaRuntimeError):
                     run_vm(source)
 
+    def test_range_limits_and_builtin_type_names(self):
+        self.assert_same_as_interpreter(
+            """
+            fn named() { return 1; }
+            print type(len);
+            print type(named);
+            print join([named], ",");
+            """
+        )
+        for source in [
+            "print range(0, 100001);",
+            "print range(0, 999999999999999999999);",
+            "print range(1, 2, 0);",
+        ]:
+            with self.subTest(source=source):
+                with self.assertRaises(IaRuntimeError):
+                    run_vm(source)
+
+    def test_identity_equality_for_functions_and_objects(self):
+        self.assert_same_as_interpreter(
+            """
+            class A { }
+            let first = A();
+            let second = A();
+            print first == first;
+            print first == second;
+            fn f() { }
+            let alias = f;
+            print f == f;
+            print f == alias;
+            """
+        )
+
     def test_runtime_errors_are_ia_errors(self):
         sources = [
             "print 1 / 0;",
+            "throw \"boom\";",
             "print [1][4];",
             "print missing;",
             "fn identity(value) { return value; } print identity();",

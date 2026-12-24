@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields, is_dataclass
 from typing import Any
 
 from . import nodes
@@ -19,11 +19,45 @@ class CompiledFunction:
     name: str
     parameters: tuple[str, ...]
     instructions: tuple[Instruction, ...]
+    parameter_types: tuple[str | None, ...] = ()
+    return_type: str | None = None
+    is_generator: bool = False
 
 
 @dataclass(frozen=True)
 class CompiledProgram:
     instructions: tuple[Instruction, ...]
+
+
+@dataclass
+class TrySpec:
+    body_end: int = 0
+    catch_start: int | None = None
+    catch_end: int | None = None
+    finally_start: int | None = None
+    end_ip: int = 0
+
+
+@dataclass
+class JumpSpec:
+    target: int = 0
+    target_depth: int = 0
+    iterator: bool = False
+
+
+@dataclass
+class ClassSpec:
+    name: str
+    methods: dict[str, CompiledFunction]
+    is_abstract: bool
+    signatures: dict[str, nodes.MethodSignature]
+    interface_count: int
+
+
+@dataclass
+class InterfaceSpec:
+    name: str
+    methods: dict[str, nodes.MethodSignature]
 
 
 def disassemble(program: CompiledProgram) -> list[str]:
@@ -49,11 +83,13 @@ class Compiler:
         self.instructions: list[Instruction] = []
         self.scope_depth = 0
         self.loops: list[dict[str, Any]] = []
+        self.temporary_counter = 0
 
     def compile(self, statements: list[nodes.Statement]) -> CompiledProgram:
         self.instructions = []
         self.scope_depth = 0
         self.loops = []
+        self.temporary_counter = 0
         for statement in statements:
             self._statement(statement)
         line = statements[-1].line if statements else 0
@@ -75,6 +111,10 @@ class Compiler:
             f"Fonctionnalité '{feature}' non prise en charge par la VM (ligne {line})"
         )
 
+    def _temporary_name(self) -> str:
+        self.temporary_counter += 1
+        return f"<comp:{self.temporary_counter}>"
+
     def _statement(self, statement: nodes.Statement) -> None:
         if isinstance(statement, nodes.LetStatement):
             self._let(statement)
@@ -93,6 +133,12 @@ class Compiler:
         if isinstance(statement, nodes.BlockStatement):
             self._block(statement)
             return
+        if isinstance(statement, nodes.ClassDeclaration):
+            self._class_declaration(statement)
+            return
+        if isinstance(statement, nodes.InterfaceDeclaration):
+            self._interface_declaration(statement)
+            return
         if isinstance(statement, nodes.FunctionDeclaration):
             self._function_declaration(statement)
             return
@@ -108,6 +154,24 @@ class Compiler:
         if isinstance(statement, nodes.ForInStatement):
             self._for_in(statement)
             return
+        if isinstance(statement, nodes.ExportStatement):
+            self._statement(statement.declaration)
+            self._emit("EXPORT", statement.declaration.name, statement.line)
+            return
+        if isinstance(statement, nodes.TryStatement):
+            self._try(statement)
+            return
+        if isinstance(statement, nodes.ThrowStatement):
+            self._expression(statement.value)
+            self._emit("THROW", line=statement.line)
+            return
+        if isinstance(statement, nodes.YieldStatement):
+            if statement.value is None:
+                self._emit("CONSTANT", None, statement.line)
+            else:
+                self._expression(statement.value)
+            self._emit("YIELD", line=statement.line)
+            return
         if isinstance(statement, nodes.ReturnStatement):
             self._return(statement)
             return
@@ -120,9 +184,9 @@ class Compiler:
         self._unsupported(type(statement).__name__, statement.line)
 
     def _let(self, statement: nodes.LetStatement) -> None:
-        if statement.type_annotation is not None:
-            self._unsupported("annotations de types dans la VM", statement.line)
         self._expression(statement.value)
+        if statement.type_annotation is not None:
+            self._emit("CHECK_TYPE", statement.type_annotation, statement.line)
         self._emit("DEFINE_VAR", statement.name, statement.line)
 
     def _assign(self, statement: nodes.AssignStatement) -> None:
@@ -137,6 +201,11 @@ class Compiler:
             self._expression(target.index)
             self._emit("SET_INDEX", line=statement.line)
             return
+        if isinstance(target, nodes.GetPropertyExpression):
+            self._expression(statement.value)
+            self._expression(target.object)
+            self._emit("SET_PROPERTY", target.name, statement.line)
+            return
         self._unsupported("cette cible d’affectation", statement.line)
 
     def _block(self, statement: nodes.BlockStatement) -> None:
@@ -147,17 +216,39 @@ class Compiler:
         self.scope_depth -= 1
         self._emit("LEAVE_SCOPE", line=statement.line)
 
+    def _class_declaration(self, statement: nodes.ClassDeclaration) -> None:
+        if statement.superclass is None:
+            self._emit("CONSTANT", None, statement.line)
+        else:
+            self._expression(statement.superclass)
+        for interface in statement.interfaces:
+            self._expression(interface)
+        methods = {
+            method.name: self._compile_function(method)
+            for method in statement.methods
+        }
+        spec = ClassSpec(
+            statement.name,
+            methods,
+            statement.is_abstract,
+            {signature.name: signature for signature in statement.signatures},
+            len(statement.interfaces),
+        )
+        self._emit("CLASS", spec, statement.line)
+        self._emit("DEFINE_VAR", statement.name, statement.line)
+
+    def _interface_declaration(self, statement: nodes.InterfaceDeclaration) -> None:
+        spec = InterfaceSpec(
+            statement.name,
+            {method.name: method for method in statement.methods},
+        )
+        self._emit("INTERFACE", spec, statement.line)
+        self._emit("DEFINE_VAR", statement.name, statement.line)
+
     def _function_declaration(self, statement: nodes.FunctionDeclaration) -> None:
-        self._check_function_annotations(statement)
         function = self._compile_function(statement)
         self._emit("FUNCTION", function, statement.line)
         self._emit("DEFINE_VAR", statement.name, statement.line)
-
-    def _check_function_annotations(self, statement: nodes.FunctionDeclaration) -> None:
-        if statement.return_type is not None or any(
-            type_name is not None for type_name in statement.parameter_types
-        ):
-            self._unsupported("annotations de types dans la VM", statement.line)
 
     def _compile_function(
         self, statement: nodes.FunctionDeclaration | nodes.FunctionExpression
@@ -169,7 +260,28 @@ class Compiler:
             if isinstance(statement, nodes.FunctionDeclaration)
             else "<anonymous>"
         )
-        return CompiledFunction(name, statement.parameters, tuple(compiler.instructions))
+        return CompiledFunction(
+            name,
+            statement.parameters,
+            tuple(compiler.instructions),
+            statement.parameter_types,
+            statement.return_type,
+            self._contains_yield(statement.body),
+        )
+
+    def _contains_yield(self, node: Any) -> bool:
+        if isinstance(node, nodes.YieldStatement):
+            return True
+        if isinstance(node, (nodes.FunctionExpression, nodes.FunctionDeclaration)):
+            return False
+        if isinstance(node, (tuple, list)):
+            return any(self._contains_yield(item) for item in node)
+        if is_dataclass(node):
+            return any(
+                self._contains_yield(getattr(node, field.name))
+                for field in fields(node)
+            )
+        return False
 
     def _if(self, statement: nodes.IfStatement) -> None:
         self._expression(statement.condition)
@@ -192,10 +304,10 @@ class Compiler:
         self._emit("JUMP", start, statement.line)
         end = len(self.instructions)
         self._patch(exit_jump, end)
-        for jump in loop["continues"]:
-            self._patch(jump, start)
-        for jump in loop["breaks"]:
-            self._patch(jump, end)
+        for spec in loop["continues"]:
+            spec.target = start
+        for spec in loop["breaks"]:
+            spec.target = end
 
     def _for(self, statement: nodes.ForStatement) -> None:
         self._emit("ENTER_SCOPE", line=statement.line)
@@ -221,10 +333,10 @@ class Compiler:
         self._emit("LEAVE_SCOPE", line=statement.line)
         self.scope_depth -= 1
         self._patch(exit_jump, leave_index)
-        for jump in loop["continues"]:
-            self._patch(jump, increment_start)
-        for jump in loop["breaks"]:
-            self._patch(jump, leave_index)
+        for spec in loop["continues"]:
+            spec.target = increment_start
+        for spec in loop["breaks"]:
+            spec.target = leave_index
 
     def _for_in(self, statement: nodes.ForInStatement) -> None:
         self._expression(statement.iterable)
@@ -251,10 +363,32 @@ class Compiler:
         self._emit("LEAVE_SCOPE", line=statement.line)
         self.scope_depth -= 1
         self._patch(iterator_exit, leave_index)
-        for jump in loop["continues"]:
-            self._patch(jump, start)
-        for jump in loop["breaks"]:
-            self._patch(jump, leave_index)
+        for spec in loop["continues"]:
+            spec.target = start
+        for spec in loop["breaks"]:
+            spec.target = leave_index
+
+    def _try(self, statement: nodes.TryStatement) -> None:
+        spec = TrySpec()
+        self._emit("PUSH_HANDLER", spec, statement.line)
+        self._statement(statement.body)
+        spec.body_end = len(self.instructions)
+        self._emit("POP_HANDLER", spec, statement.line)
+        if statement.catch_body is not None:
+            spec.catch_start = len(self.instructions)
+            self._emit("ENTER_SCOPE", line=statement.line)
+            self.scope_depth += 1
+            self._emit("DEFINE_VAR", statement.catch_name or "error", statement.line)
+            self._statement(statement.catch_body)
+            spec.catch_end = len(self.instructions)
+            self._emit("LEAVE_SCOPE", line=statement.line)
+            self.scope_depth -= 1
+            self._emit("POP_HANDLER", spec, statement.line)
+        if statement.finally_body is not None:
+            spec.finally_start = len(self.instructions)
+            self._statement(statement.finally_body)
+            self._emit("END_FINALLY", spec, statement.line)
+        spec.end_ip = len(self.instructions)
 
     def _return(self, statement: nodes.ReturnStatement) -> None:
         if self.function_depth == 0:
@@ -270,12 +404,13 @@ class Compiler:
             label = "break" if kind == "breaks" else "continue"
             raise IaRuntimeError(f"'{label}' hors d’une boucle (ligne {statement.line})")
         loop = self.loops[-1]
-        if kind == "breaks" and loop.get("iterator", False):
-            self._emit("POP", line=statement.line)
-        for _ in range(self.scope_depth - loop["scope_depth"]):
-            self._emit("LEAVE_SCOPE", line=statement.line)
-        jump = self._emit("JUMP", line=statement.line)
-        loop[kind].append(jump)
+        spec = JumpSpec(
+            target_depth=loop["scope_depth"],
+            iterator=kind == "breaks" and loop.get("iterator", False),
+        )
+        opcode = "BREAK" if kind == "breaks" else "CONTINUE"
+        self._emit(opcode, spec, statement.line)
+        loop[kind].append(spec)
 
     def _expression(self, expression: nodes.Expression) -> None:
         if isinstance(expression, nodes.Literal):
@@ -305,11 +440,16 @@ class Compiler:
                 self._expression(item)
             self._emit("BUILD_SET", len(expression.items), expression.line)
             return
+        if isinstance(expression, nodes.ComprehensionExpression):
+            self._comprehension(expression)
+            return
+        if isinstance(expression, nodes.DictionaryComprehensionExpression):
+            self._dictionary_comprehension(expression)
+            return
+        if isinstance(expression, nodes.ImportExpression):
+            self._emit("IMPORT", expression.path, expression.line)
+            return
         if isinstance(expression, nodes.FunctionExpression):
-            if expression.return_type is not None or any(
-                type_name is not None for type_name in expression.parameter_types
-            ):
-                self._unsupported("annotations de types dans la VM", expression.line)
             function = self._compile_function(expression)
             self._emit("FUNCTION", function, expression.line)
             return
@@ -326,12 +466,67 @@ class Compiler:
                 self._expression(argument)
             self._emit("CALL", len(expression.arguments), expression.line)
             return
+        if isinstance(expression, nodes.SuperExpression):
+            self._emit("SUPER", line=expression.line)
+            return
+        if isinstance(expression, nodes.GetPropertyExpression):
+            self._expression(expression.object)
+            self._emit("GET_PROPERTY", expression.name, expression.line)
+            return
         if isinstance(expression, nodes.IndexExpression):
             self._expression(expression.object)
             self._expression(expression.index)
             self._emit("INDEX", line=expression.line)
             return
         self._unsupported(type(expression).__name__, expression.line)
+
+    def _comprehension(self, expression: nodes.ComprehensionExpression) -> None:
+        self._compile_comprehension(expression, False)
+
+    def _dictionary_comprehension(
+        self, expression: nodes.DictionaryComprehensionExpression
+    ) -> None:
+        self._compile_comprehension(expression, True)
+
+    def _compile_comprehension(self, expression: Any, dictionary: bool) -> None:
+        result_name = self._temporary_name()
+        line = expression.line
+        self._expression(expression.iterable)
+        self._emit("ITER_BEGIN", line=line)
+        self._emit("ENTER_SCOPE", line=line)
+        self.scope_depth += 1
+        if dictionary:
+            self._emit("BUILD_DICT", 0, line)
+        else:
+            self._emit("BUILD_LIST", 0, line)
+        self._emit("DEFINE_VAR", result_name, line)
+        start = len(self.instructions)
+        iterator_exit = self._emit("ITER_NEXT", line=line)
+        self._emit("ENTER_SCOPE", line=line)
+        self.scope_depth += 1
+        self._emit("DEFINE_VAR", expression.name, line)
+        condition_exit = None
+        if expression.condition is not None:
+            self._expression(expression.condition)
+            condition_exit = self._emit("JUMP_IF_FALSE", line=line)
+        if dictionary:
+            self._expression(expression.key)
+            self._expression(expression.value)
+            self._emit("DICT_APPEND", result_name, line)
+        else:
+            self._expression(expression.value)
+            self._emit("APPEND", result_name, line)
+        leave_index = len(self.instructions)
+        self._emit("LEAVE_SCOPE", line=line)
+        self.scope_depth -= 1
+        if condition_exit is not None:
+            self._patch(condition_exit, leave_index)
+        self._emit("JUMP", start, line)
+        result_index = len(self.instructions)
+        self._emit("GET_VAR", result_name, line)
+        self._emit("LEAVE_SCOPE", line=line)
+        self.scope_depth -= 1
+        self._patch(iterator_exit, result_index)
 
     def _binary(self, expression: nodes.BinaryExpression) -> None:
         if expression.operator == "AND":
