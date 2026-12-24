@@ -2,6 +2,16 @@
 
 Le format suit les conventions de *Keep a Changelog*. Les versions sont synchronisées avec `pyproject.toml` et les paquets Python.
 
+## [Non publié]
+
+### Ajouté
+
+- Suite de fuzzing déterministe et bornée pour le lexer, le parser, l’interpréteur, la VM et le validateur natif.
+
+### Corrigé
+
+- Erreurs Python du lexer sur les chiffres non décimaux et les littéraux trop longs ; ils sont maintenant signalés comme erreurs de syntaxe Ia.
+
 ## [0.2.0] — 2026-12-24
 
 Première version de référence stable et testée du socle généraliste Ia. Ia Native reste expérimental et limité à Linux x86-64 ; cette version ne prétend pas remplacer C ou Python.
