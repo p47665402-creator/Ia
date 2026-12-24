@@ -22,11 +22,14 @@ class Linter:
         for node, _ in _walk_with_parent(statements):
             if isinstance(node, nodes.BlockStatement):
                 self._check_block(node)
+            elif isinstance(node, nodes.DictionaryLiteral):
+                self._check_dictionary(node)
         for node, _ in _walk_with_parent(statements):
             if isinstance(
                 node, (nodes.FunctionDeclaration, nodes.FunctionExpression)
             ):
                 self._analyze_function(node)
+        self._analyze_module(statements)
         return sorted(
             self.issues, key=lambda issue: (issue.line, issue.code, issue.message)
         )
@@ -53,20 +56,47 @@ class Linter:
             elif isinstance(statement, nodes.ContinueStatement):
                 terminal = "continue"
 
+    def _check_dictionary(self, dictionary: nodes.DictionaryLiteral) -> None:
+        seen = set()
+        for key_expression, _ in dictionary.entries:
+            key = _literal_key(key_expression)
+            if key is _NO_LITERAL_KEY:
+                continue
+            if key in seen:
+                self._issue(
+                    key_expression.line,
+                    "DUPLICATE_KEY",
+                    f"Clé de dictionnaire dupliquée {key!r}",
+                )
+            else:
+                seen.add(key)
+
+    def _analyze_module(self, statements: list[nodes.Statement]) -> None:
+        reads = _read_names(statements)
+        imports: dict[str, int] = {}
+        exported: set[str] = set()
+        for node in _walk_current_function(statements):
+            if (
+                isinstance(node, nodes.LetStatement)
+                and isinstance(node.value, nodes.ImportExpression)
+                and node.name not in imports
+            ):
+                imports[node.name] = node.line
+            elif isinstance(node, nodes.ExportStatement):
+                exported.add(node.declaration.name)
+        for name, line in imports.items():
+            if name not in reads and name not in exported:
+                self._issue(
+                    line,
+                    "UNUSED_IMPORT",
+                    f"Import '{name}' déclaré mais jamais utilisé",
+                )
+
     def _analyze_function(
         self,
         function: nodes.FunctionDeclaration | nodes.FunctionExpression,
     ) -> None:
-        reads: set[str] = set()
-        for node, parent in _walk_with_parent(function.body):
-            if not isinstance(node, nodes.Variable):
-                continue
-            if (
-                isinstance(parent, nodes.AssignStatement)
-                and parent.target is node
-            ):
-                continue
-            reads.add(node.name)
+        reads = _read_names(function.body)
 
         function_name = getattr(function, "name", "<anonymous>")
         for parameter in function.parameters:
@@ -92,6 +122,40 @@ class Linter:
                     "UNUSED_VARIABLE",
                     f"Variable locale '{name}' déclarée mais jamais lue",
                 )
+
+
+_NO_LITERAL_KEY = object()
+
+
+def _read_names(node: Any) -> set[str]:
+    reads: set[str] = set()
+    for child, parent in _walk_with_parent(node):
+        if not isinstance(child, nodes.Variable):
+            continue
+        if isinstance(parent, nodes.AssignStatement) and parent.target is child:
+            continue
+        reads.add(child.name)
+    return reads
+
+
+def _literal_key(node: nodes.Expression) -> Any:
+    if isinstance(node, nodes.Literal):
+        value = node.value
+    elif (
+        isinstance(node, nodes.UnaryExpression)
+        and node.operator == "MINUS"
+        and isinstance(node.operand, nodes.Literal)
+        and isinstance(node.operand.value, (int, float))
+        and not isinstance(node.operand.value, bool)
+    ):
+        value = -node.operand.value
+    else:
+        return _NO_LITERAL_KEY
+    try:
+        hash(value)
+    except TypeError:
+        return _NO_LITERAL_KEY
+    return value
 
 
 def _walk_with_parent(
