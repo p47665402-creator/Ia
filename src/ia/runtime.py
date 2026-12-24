@@ -387,3 +387,25 @@ def number_list(
     for item in value:
         require_number(item, line)
     return value
+
+
+def iterable_to_list(
+    value: Any,
+    name: str,
+    line: int,
+    generator_types: tuple[type, ...] = (),
+) -> list[Any]:
+    if isinstance(value, generator_types):
+        result = []
+        while True:
+            try:
+                result.append(value.next_value())
+            except StopIteration:
+                return result
+    if isinstance(value, SetValue):
+        return list(value.values)
+    if isinstance(value, dict):
+        return list(value.keys())
+    if isinstance(value, (list, tuple, str)):
+        return list(value)
+    raise IaRuntimeError(f"'{name}' attend une collection itérable (ligne {line})")

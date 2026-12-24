@@ -43,7 +43,9 @@ output = VM(base_dir=".", root_dir=".").run(program)
 - compréhensions de tableaux et de dictionnaires, avec filtre optionnel ;
 - annotations de types runtime pour les variables, les paramètres et les retours de fonctions.
 
-Les builtin sont disponibles dans la VM, notamment `len`, `set`, `tuple`, `add`, `remove`, `contains`, `map`, `filter`, `reduce`, `sort`, `unique`, `next`, `close`, `input`, `str`, `int`, `float`, `bool`, `keys`, `values`, `range`, `push`, `pop`, `type`, `abs`, `sum`, `min`, `max` et `sqrt`. Les fonctions d’ordre supérieur appellent les fonctions VM, y compris les fermetures, les méthodes et les constructeurs.
+Les builtin sont disponibles dans la VM, notamment `len`, `set`, `tuple`, `add`, `remove`, `contains`, `map`, `filter`, `reduce`, `sort`, `join`, `zip`, `enumerate`, `reverse`, `unique`, `next`, `close`, `input`, `str`, `int`, `float`, `bool`, `keys`, `values`, `range`, `push`, `pop`, `type`, `abs`, `sum`, `min`, `max` et `sqrt`. Les fonctions d’ordre supérieur appellent les fonctions VM, y compris les fermetures, les méthodes et les constructeurs.
+
+`map`, `filter`, `reduce`, `sort`, `join`, `unique`, `zip`, `enumerate` et `reverse` acceptent les tableaux, tuples, sets, dictionnaires, chaînes et generators. Les generators sont consommés pendant l’opération.
 
 Les modules standard `json`, `files`, `regex`, `dates` et `math` sont également disponibles. Leur implémentation Python standard peut être réutilisée ; les modules et fonctions du projet restent exécutés par la VM. Les opérations regex sont bornées par un worker séparé avec timeout et limites de taille, détaillées dans [la documentation de sécurité](security.md).
 
