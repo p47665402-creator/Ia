@@ -1,4 +1,5 @@
 import unittest
+from unittest import mock
 
 from ia_native.errors import ProgramGenerationError, ProgramValidationError, RunnerError
 from ia_native.generator import generate_program
@@ -36,9 +37,26 @@ class NativeAdversarialTests(unittest.TestCase):
         with self.assertRaises(ProgramValidationError):
             validate_program(bytes(code))
 
-    def test_nonpositive_runner_timeout_is_rejected(self):
-        with self.assertRaises(RunnerError):
-            run_validated(validate_program(generate_program([])), timeout=0)
+    def test_invalid_runner_timeouts_are_rejected(self):
+        for timeout in (0, -1, float("nan"), float("inf")):
+            with self.subTest(timeout=timeout):
+                with self.assertRaises(RunnerError):
+                    run_validated(
+                        validate_program(generate_program([])), timeout=timeout
+                    )
+
+    def test_validator_enforces_total_output_limit(self):
+        with mock.patch("ia_native.generator.MAX_TOTAL_MESSAGE_BYTES", 65536):
+            code = generate_program(["x" * 2048] * 5)
+        with self.assertRaises(ProgramValidationError):
+            validate_program(code)
+
+    def test_validator_accepts_exact_output_limit(self):
+        validated = validate_program(generate_program(["x" * 2048] * 4))
+        self.assertEqual(
+            sum(len(write.message.encode("utf-8")) for write in validated.writes),
+            8192,
+        )
 
     def test_generator_enforces_message_limits(self):
         with self.assertRaises(ProgramGenerationError):

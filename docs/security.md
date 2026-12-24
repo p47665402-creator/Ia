@@ -32,7 +32,7 @@ Sur Windows, les limites POSIX ne sont pas appliquées ; le timeout et la borne 
 
 ## Ia Native
 
-Ia Native reste limité à Linux x86-64. Son runner revalide le programme, utilise un processus enfant, installe un filtre seccomp x86-64 et impose des limites CPU, de sortie et de core dump. La allowlist ne doit pas être élargie sans nouvelle analyse de sécurité.
+Ia Native reste limité à Linux x86-64. Son runner revalide le programme, utilise un processus enfant, installe un filtre seccomp x86-64 et impose des limites CPU, de sortie et de core dump. La sortie totale est bornée à 8 192 octets par le validateur et revérifiée par le runner ; le timeout doit être fini et strictement positif. La allowlist ne doit pas être élargie sans nouvelle analyse de sécurité.
 
 Le port ARM32/ARM64 reste un travail distinct décrit dans `arm-native-port.md`.
 
