@@ -15,10 +15,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("source", help="Chemin du fichier .ia à exécuter")
     args = parser.parse_args(argv)
     try:
-        source = Path(args.source).read_text(encoding="utf-8")
+        source_path = Path(args.source)
+        source = source_path.read_text(encoding="utf-8")
         tokens = Lexer(source).tokenize()
         statements = Parser(tokens).parse()
-        output = Interpreter().interpret(statements)
+        output = Interpreter(
+            base_dir=source_path.resolve().parent,
+            root_dir=Path.cwd(),
+        ).interpret(statements)
     except (OSError, IaError) as error:
         print(f"ia: {error}", file=sys.stderr)
         return 1

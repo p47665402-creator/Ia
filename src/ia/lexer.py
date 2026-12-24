@@ -5,6 +5,8 @@ from .tokens import Token
 KEYWORDS = {
     "let": "LET",
     "fn": "FN",
+    "import": "IMPORT",
+    "export": "EXPORT",
     "if": "IF",
     "else": "ELSE",
     "while": "WHILE",

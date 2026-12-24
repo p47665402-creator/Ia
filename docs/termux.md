@@ -45,6 +45,7 @@ Essayez également les exemples :
 ```bash
 python -m ia examples/general.ia
 python -m ia examples/extended.ia
+python -m ia examples/module_demo.ia
 ```
 
 ## Programme interactif de somme
@@ -61,6 +62,8 @@ Saisissez deux entiers lorsque le programme les demande. Il affiche ensuite leur
 python -m unittest discover -s tests -p 'test_general.py' -v
 python -m unittest discover -s tests -p 'test_extended.py' -v
 python -m unittest discover -s tests -p 'test_input.py' -v
+python -m unittest discover -s tests -p 'test_modules.py' -v
+python -m unittest discover -s tests -p 'test_math.py' -v
 ```
 
 Les tests d’exécution native sont réservés à Linux x86-64.

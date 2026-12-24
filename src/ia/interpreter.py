@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+import math as pymath
 import sys
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Callable, TextIO
 
 from . import nodes
 from .errors import IaRuntimeError
+from .lexer import Lexer
+from .parser import Parser
 
 
 class Environment:
@@ -138,9 +142,17 @@ class Interpreter:
         self,
         input_stream: TextIO | None = None,
         prompt_stream: TextIO | None = None,
+        base_dir: str | Path | None = None,
+        root_dir: str | Path | None = None,
     ):
         self.input_stream = sys.stdin if input_stream is None else input_stream
         self.prompt_stream = sys.stdout if prompt_stream is None else prompt_stream
+        self.initial_base_dir = Path(base_dir).resolve() if base_dir is not None else Path.cwd().resolve()
+        self.root_dir = Path(root_dir).resolve() if root_dir is not None else self.initial_base_dir
+        self.base_dir = self.initial_base_dir
+        self.module_cache: dict[Path, dict[str, Any]] = {}
+        self.loading_modules: set[Path] = set()
+        self.export_stack: list[set[str]] = []
         self.globals = Environment()
         self.output: list[str] = []
         self.function_depth = 0
@@ -152,6 +164,10 @@ class Interpreter:
         self.output = []
         self.function_depth = 0
         self.loop_depth = 0
+        self.base_dir = self.initial_base_dir
+        self.module_cache = {}
+        self.loading_modules = set()
+        self.export_stack = []
         self._install_builtins()
         try:
             for statement in statements:
@@ -162,10 +178,15 @@ class Interpreter:
             ) from signal
         return list(self.output)
 
-    def _install_builtins(self) -> None:
+    def _install_builtins(self, environment: Environment | None = None) -> None:
         builtins = {
             "len": Builtin("len", self._builtin_len),
             "input": Builtin("input", self._builtin_input),
+            "abs": Builtin("abs", self._builtin_abs),
+            "sum": Builtin("sum", self._builtin_sum),
+            "min": Builtin("min", self._builtin_min),
+            "max": Builtin("max", self._builtin_max),
+            "sqrt": Builtin("sqrt", self._builtin_sqrt),
             "push": Builtin("push", self._builtin_push),
             "pop": Builtin("pop", self._builtin_pop),
             "range": Builtin("range", self._builtin_range),
@@ -177,8 +198,9 @@ class Interpreter:
             "values": Builtin("values", self._builtin_values),
             "type": Builtin("type", self._builtin_type),
         }
+        target = self.globals if environment is None else environment
         for name, builtin in builtins.items():
-            self.globals.define(name, builtin)
+            target.define(name, builtin)
 
     def _execute(self, statement: nodes.Statement, environment: Environment) -> None:
         if isinstance(statement, nodes.LetStatement):
@@ -229,6 +251,14 @@ class Interpreter:
                 statement.name,
                 ClassValue(statement.name, superclass, methods),
             )
+            return
+        if isinstance(statement, nodes.ExportStatement):
+            if not self.export_stack:
+                raise IaRuntimeError(
+                    f"'export' hors d’un module (ligne {statement.line})"
+                )
+            self._execute(statement.declaration, environment)
+            self.export_stack[-1].add(statement.declaration.name)
             return
         if isinstance(statement, nodes.IfStatement):
             condition = self._evaluate(statement.condition, environment)
@@ -351,6 +381,8 @@ class Interpreter:
             return expression.value
         if isinstance(expression, nodes.Variable):
             return environment.get(expression.name, expression.line)
+        if isinstance(expression, nodes.ImportExpression):
+            return self._load_module(expression.path, expression.line)
         if isinstance(expression, nodes.ArrayLiteral):
             return [self._evaluate(item, environment) for item in expression.items]
         if isinstance(expression, nodes.ComprehensionExpression):
@@ -390,6 +422,50 @@ class Interpreter:
                 expression.line,
             )
         raise IaRuntimeError("Expression inconnue")
+
+    def _load_module(self, import_path: str, line: int) -> dict[str, Any]:
+        candidate = (self.base_dir / import_path).resolve()
+        try:
+            candidate.relative_to(self.root_dir)
+        except ValueError as error:
+            raise IaRuntimeError(
+                f"Le module '{import_path}' est hors du projet (ligne {line})"
+            ) from error
+        if candidate in self.module_cache:
+            return self.module_cache[candidate]
+        if candidate in self.loading_modules:
+            raise IaRuntimeError(
+                f"Import circulaire détecté pour '{import_path}' (ligne {line})"
+            )
+        try:
+            source = candidate.read_text(encoding="utf-8")
+        except OSError as error:
+            raise IaRuntimeError(
+                f"Impossible de lire le module '{import_path}' (ligne {line})"
+            ) from error
+        statements = Parser(Lexer(source).tokenize()).parse()
+        module_environment = Environment()
+        self._install_builtins(module_environment)
+        previous_base = self.base_dir
+        self.base_dir = candidate.parent
+        self.loading_modules.add(candidate)
+        self.export_stack.append(set())
+        try:
+            for statement in statements:
+                self._execute(statement, module_environment)
+        finally:
+            self.base_dir = previous_base
+            exported_names = self.export_stack.pop()
+            self.loading_modules.remove(candidate)
+        exports = {}
+        for name in exported_names:
+            if name not in module_environment.values:
+                raise IaRuntimeError(
+                    f"L’export '{name}' doit être au niveau du module (ligne {line})"
+                )
+            exports[name] = module_environment.values[name]
+        self.module_cache[candidate] = exports
+        return exports
 
     def _comprehension(
         self, expression: nodes.ComprehensionExpression, environment: Environment
@@ -687,6 +763,47 @@ class Interpreter:
                 f"'{name}' attend {expected} argument(s), reçu {len(arguments)} "
                 f"(ligne {line})"
             )
+
+    def _number_list(
+        self, value: Any, name: str, line: int, allow_empty: bool = True
+    ) -> list[Any]:
+        if not isinstance(value, list):
+            raise IaRuntimeError(f"'{name}' attend un tableau (ligne {line})")
+        if not allow_empty and not value:
+            raise IaRuntimeError(f"'{name}' attend un tableau non vide (ligne {line})")
+        for item in value:
+            self._require_number(item, line)
+        return value
+
+    def _builtin_abs(self, arguments: list[Any], line: int) -> Any:
+        self._arity("abs", arguments, line, 1)
+        self._require_number(arguments[0], line)
+        return abs(arguments[0])
+
+    def _builtin_sum(self, arguments: list[Any], line: int) -> Any:
+        self._arity("sum", arguments, line, 1)
+        values = self._number_list(arguments[0], "sum", line)
+        return sum(values)
+
+    def _builtin_min(self, arguments: list[Any], line: int) -> Any:
+        self._arity("min", arguments, line, 1)
+        values = self._number_list(arguments[0], "min", line, False)
+        return min(values)
+
+    def _builtin_max(self, arguments: list[Any], line: int) -> Any:
+        self._arity("max", arguments, line, 1)
+        values = self._number_list(arguments[0], "max", line, False)
+        return max(values)
+
+    def _builtin_sqrt(self, arguments: list[Any], line: int) -> float:
+        self._arity("sqrt", arguments, line, 1)
+        self._require_number(arguments[0], line)
+        try:
+            return pymath.sqrt(arguments[0])
+        except (ValueError, OverflowError) as error:
+            raise IaRuntimeError(
+                f"Racine carrée impossible (ligne {line})"
+            ) from error
 
     def _builtin_len(self, arguments: list[Any], line: int) -> int:
         self._arity("len", arguments, line, 1)
