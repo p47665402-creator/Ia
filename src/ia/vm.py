@@ -19,23 +19,21 @@ from .compiler import (
 from .errors import IaRuntimeError
 from .lexer import Lexer
 from .parser import Parser
-from .interpreter import (
+from . import runtime
+from .interpreter import GeneratorValue, Interpreter
+from .runtime import (
     BoundMethod,
     Builtin,
     ClassValue,
     Environment,
     Function,
     GeneratorClosed,
-    GeneratorValue,
     Instance,
     InterfaceValue,
-    Interpreter,
     ReturnSignal,
     SetValue,
     SuperValue,
     ThrowSignal,
-    format_repr,
-    format_value,
     is_truthy,
 )
 
@@ -139,6 +137,21 @@ class VMGenerator:
             raise
         self.finished = True
         self.frame = None
+
+
+def _identity_types() -> tuple[type, ...]:
+    return (
+        Function,
+        VMFunction,
+        Builtin,
+        ClassValue,
+        Instance,
+        BoundMethod,
+        GeneratorValue,
+        VMGenerator,
+        InterfaceValue,
+        SuperValue,
+    )
 
 
 class _Iterator:
@@ -837,7 +850,7 @@ class VM:
                 return
             if isinstance(error, ThrowSignal):
                 raise IaRuntimeError(
-                    f"Exception non capturée: {format_value(error.value)}"
+                    f"Exception non capturée: {self._format(error.value)}"
                 ) from error
             raise error
 
@@ -922,135 +935,47 @@ class VM:
             frame.environment = frame.environment.enclosing
         frame.ip = spec.target
 
-    def _format(self, value: Any) -> str:
+    def _format_custom(self, value: Any) -> str | None:
         if isinstance(value, VMGenerator):
             return f"<generator {value.function.name}>"
         if isinstance(value, VMFunction):
             return f"<fn {value.definition.name}>"
-        if isinstance(value, list):
-            return "[" + ", ".join(self._format_repr(item) for item in value) + "]"
-        if isinstance(value, tuple):
-            if not value:
-                return "()"
-            items = ", ".join(self._format_repr(item) for item in value)
-            if len(value) == 1:
-                items += ","
-            return "(" + items + ")"
-        if isinstance(value, dict):
-            return "{" + ", ".join(
-                f"{self._format_repr(key)}: {self._format_repr(item)}"
-                for key, item in value.items()
-            ) + "}"
-        if isinstance(value, SetValue):
-            if not value.values:
-                return "set()"
-            return "{" + ", ".join(self._format_repr(item) for item in value.values) + "}"
-        return format_value(value)
+        if isinstance(value, GeneratorValue):
+            return f"<generator {value.function.name}>"
+        return None
+
+    def _format(self, value: Any) -> str:
+        return runtime.format_value(value, self._format_custom)
 
     def _format_repr(self, value: Any) -> str:
-        if isinstance(value, str):
-            return format_repr(value)
-        if isinstance(value, (VMFunction, VMGenerator, list, tuple, dict, SetValue)):
-            return self._format(value)
-        return format_repr(value)
+        return runtime.format_repr(value, self._format_custom)
 
     @staticmethod
     def _is_number(value: Any) -> bool:
-        return isinstance(value, (int, float)) and not isinstance(value, bool)
+        return runtime.is_number(value)
 
     @classmethod
     def _require_number(cls, value: Any, line: int) -> None:
-        if not cls._is_number(value):
-            raise IaRuntimeError(f"Nombre attendu (ligne {line})")
+        runtime.require_number(value, line)
 
     @staticmethod
     def _require_integer(value: Any, line: int) -> None:
-        if not isinstance(value, int) or isinstance(value, bool):
-            raise IaRuntimeError(f"Entier attendu (ligne {line})")
+        runtime.require_integer(value, line)
 
     def _unary(self, operator: str, value: Any, line: int) -> Any:
-        if operator == "MINUS":
-            self._require_number(value, line)
-            return -value
-        if operator in {"NOT", "BANG"}:
-            return not is_truthy(value)
-        raise IaRuntimeError(f"Opérateur unaire inconnu '{operator}'")
+        return runtime.unary_operation(operator, value, line)
 
     def _binary(self, operator: str, left: Any, right: Any, line: int) -> Any:
-        if operator == "EQUAL_EQUAL":
-            return self._equal(left, right)
-        if operator == "BANG_EQUAL":
-            return not self._equal(left, right)
-        if operator == "PLUS":
-            if self._is_number(left) and self._is_number(right):
-                return left + right
-            if isinstance(left, str) and isinstance(right, str):
-                return left + right
-            if isinstance(left, list) and isinstance(right, list):
-                return left + right
-            raise IaRuntimeError(f"Operande de '+' invalide (ligne {line})")
-        if operator in {"MINUS", "STAR", "SLASH", "PERCENT"}:
-            self._require_number(left, line)
-            self._require_number(right, line)
-            if operator == "MINUS":
-                return left - right
-            if operator == "STAR":
-                return left * right
-            if right == 0:
-                raise IaRuntimeError(f"Division par zéro (ligne {line})")
-            if operator == "SLASH":
-                return left / right
-            return left % right
-        if operator in {"LESS", "LESS_EQUAL", "GREATER", "GREATER_EQUAL"}:
-            return self._compare(left, right, operator, line)
-        raise IaRuntimeError(f"Opérateur inconnu '{operator}'")
+        return runtime.binary_operation(operator, left, right, line, self._equal)
 
     def _compare(self, left: Any, right: Any, operator: str, line: int) -> bool:
-        comparable_numbers = self._is_number(left) and self._is_number(right)
-        comparable_strings = isinstance(left, str) and isinstance(right, str)
-        if not comparable_numbers and not comparable_strings:
-            raise IaRuntimeError(f"Comparaison invalide (ligne {line})")
-        if operator == "LESS":
-            return left < right
-        if operator == "LESS_EQUAL":
-            return left <= right
-        if operator == "GREATER":
-            return left > right
-        return left >= right
+        return runtime.compare_values(left, right, operator, line)
 
     def _equal(self, left: Any, right: Any) -> bool:
-        if self._is_number(left) and self._is_number(right):
-            return left == right
-        if isinstance(left, SetValue) or isinstance(right, SetValue):
-            if not isinstance(left, SetValue) or not isinstance(right, SetValue):
-                return False
-            if len(left.values) != len(right.values):
-                return False
-            return all(self._set_contains(right, item) for item in left.values)
-        identity_types = (
-            Function,
-            VMFunction,
-            Builtin,
-            ClassValue,
-            Instance,
-            BoundMethod,
-            GeneratorValue,
-            VMGenerator,
-            InterfaceValue,
-            SuperValue,
-        )
-        if isinstance(left, identity_types) or isinstance(right, identity_types):
-            return left is right
-        if type(left) is not type(right):
-            return False
-        if isinstance(left, tuple):
-            return len(left) == len(right) and all(
-                self._equal(a, b) for a, b in zip(left, right)
-            )
-        return left == right
+        return runtime.equal_values(left, right, _identity_types())
 
     def _set_contains(self, set_value: SetValue, value: Any) -> bool:
-        return any(self._equal(value, existing) for existing in set_value.values)
+        return runtime.set_contains(set_value, value, _identity_types())
 
     def _get_property(self, object_value: Any, name: str, line: int) -> Any:
         if isinstance(object_value, SuperValue):
@@ -1086,42 +1011,12 @@ class VM:
         raise IaRuntimeError(f"Affectation de propriété impossible (ligne {line})")
 
     def _index(self, object_value: Any, index: Any, line: int) -> Any:
-        if isinstance(object_value, dict):
-            try:
-                if index not in object_value:
-                    raise IaRuntimeError(f"Clé inconnue '{index}' (ligne {line})")
-                return object_value[index]
-            except TypeError as error:
-                raise IaRuntimeError(
-                    f"Clé de dictionnaire non hachable (ligne {line})"
-                ) from error
-        if isinstance(object_value, (list, tuple, str)):
-            self._require_integer(index, line)
-            normalized = index if index >= 0 else len(object_value) + index
-            if normalized < 0 or normalized >= len(object_value):
-                raise IaRuntimeError(f"Index hors limites (ligne {line})")
-            return object_value[normalized]
-        raise IaRuntimeError(f"Indexation impossible (ligne {line})")
+        return runtime.get_index(object_value, index, line)
 
     def _set_index(
         self, object_value: Any, index: Any, value: Any, line: int
     ) -> None:
-        if isinstance(object_value, list):
-            self._require_integer(index, line)
-            normalized = index if index >= 0 else len(object_value) + index
-            if normalized < 0 or normalized >= len(object_value):
-                raise IaRuntimeError(f"Index hors limites (ligne {line})")
-            object_value[normalized] = value
-            return
-        if isinstance(object_value, dict):
-            try:
-                object_value[index] = value
-            except TypeError as error:
-                raise IaRuntimeError(
-                    f"Clé de dictionnaire non hachable (ligne {line})"
-                ) from error
-            return
-        raise IaRuntimeError(f"Affectation indexée impossible (ligne {line})")
+        runtime.set_index(object_value, index, value, line)
 
     @staticmethod
     def _arity(
@@ -1131,26 +1026,10 @@ class VM:
         minimum: int,
         maximum: int | None = None,
     ) -> None:
-        valid = len(arguments) >= minimum and (
-            maximum is None or len(arguments) <= maximum
-        )
-        if valid:
-            return
-        if maximum is None or minimum == maximum:
-            expected = str(minimum)
-        else:
-            expected = f"{minimum} à {maximum}"
-        raise IaRuntimeError(
-            f"'{name}' attend {expected} argument(s), reçu {len(arguments)} "
-            f"(ligne {line})"
-        )
+        runtime.check_arity(name, arguments, line, minimum, maximum)
 
     def _number_list(self, value: Any, name: str, line: int) -> list[Any]:
-        if not isinstance(value, list):
-            raise IaRuntimeError(f"'{name}' attend un tableau (ligne {line})")
-        for item in value:
-            self._require_number(item, line)
-        return value
+        return runtime.number_list(value, name, line)
 
     def _create_exception_class(self) -> ClassValue:
         instructions = (

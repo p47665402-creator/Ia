@@ -6,7 +6,7 @@ import queue
 import re as pyre
 import sys
 import threading
-from dataclasses import dataclass, fields, is_dataclass
+from dataclasses import fields, is_dataclass
 from datetime import date as pydate
 from datetime import datetime as pydatetime
 from datetime import timedelta as pytimedelta
@@ -19,195 +19,55 @@ from . import nodes
 from .errors import IaRuntimeError
 from .lexer import Lexer
 from .parser import Parser
-from . import regex_runner
+from . import regex_runner, runtime
+from .runtime import (
+    BoundMethod,
+    BreakSignal,
+    Builtin,
+    ClassValue,
+    ContinueSignal,
+    Environment,
+    Function,
+    GeneratorClosed,
+    Instance,
+    InterfaceValue,
+    ReturnSignal,
+    SetValue,
+    SuperValue,
+    ThrowSignal,
+    is_exception_class,
+    is_truthy,
+)
 
 if TYPE_CHECKING:
     from .debugger import Debugger
 
 
-class Environment:
-    def __init__(self, enclosing: Environment | None = None):
-        self.values: dict[str, Any] = {}
-        self.enclosing = enclosing
-
-    def define(self, name: str, value: Any) -> None:
-        self.values[name] = value
-
-    def get(self, name: str, line: int) -> Any:
-        if name in self.values:
-            return self.values[name]
-        if self.enclosing is not None:
-            return self.enclosing.get(name, line)
-        raise IaRuntimeError(f"Variable inconnue '{name}' (ligne {line})")
-
-    def assign(self, name: str, value: Any, line: int) -> None:
-        if name in self.values:
-            self.values[name] = value
-            return
-        if self.enclosing is not None:
-            self.enclosing.assign(name, value, line)
-            return
-        raise IaRuntimeError(
-            f"Impossible d’affecter la variable inconnue '{name}' (ligne {line})"
-        )
-
-
-@dataclass
-class Function:
-    name: str
-    parameters: tuple[str, ...]
-    body: nodes.BlockStatement
-    closure: Environment
-    parameter_types: tuple[str | None, ...] = ()
-    return_type: str | None = None
-    owner: ClassValue | None = None
-
-
-@dataclass
-class Builtin:
-    name: str
-    function: Callable[[list[Any], int], Any]
-
-
-@dataclass
-class ClassValue:
-    name: str
-    superclass: ClassValue | None
-    methods: dict[str, Function]
-    is_abstract: bool = False
-    interfaces: tuple[InterfaceValue, ...] = ()
-    abstract_methods: tuple[str, ...] = ()
-
-
-@dataclass
-class InterfaceValue:
-    name: str
-    methods: dict[str, nodes.MethodSignature]
-
-
-def is_exception_class(klass: ClassValue) -> bool:
-    current: ClassValue | None = klass
-    while current is not None:
-        if current.name == "Exception":
-            return True
-        current = current.superclass
-    return False
-
-
-@dataclass
-class Instance:
-    klass: ClassValue
-    fields: dict[str, Any]
-
-
-@dataclass
-class SuperValue:
-    instance: Instance
-    owner: ClassValue
-
-
-@dataclass
-class SetValue:
-    values: list[Any]
-
-
-@dataclass
-class BoundMethod:
-    instance: Instance
-    function: Function
-
-
-class ThrowSignal(Exception):
-    def __init__(self, value: Any):
-        self.value = value
-
-
-class ReturnSignal(Exception):
-    def __init__(self, value: Any):
-        self.value = value
-
-
-class BreakSignal(Exception):
-    pass
-
-
-class ContinueSignal(Exception):
-    pass
-
-
-class GeneratorClosed(Exception):
-    pass
-
-
-def is_truthy(value: Any) -> bool:
-    if value is None or value is False:
-        return False
-    if isinstance(value, (int, float)) and not isinstance(value, bool) and value == 0:
-        return False
-    if isinstance(value, (str, list, dict, tuple)) and len(value) == 0:
-        return False
-    if isinstance(value, SetValue) and not value.values:
-        return False
-    return True
+def _format_custom(value: Any) -> str | None:
+    if isinstance(value, GeneratorValue):
+        return f"<generator {value.function.name}>"
+    return None
 
 
 def format_value(value: Any) -> str:
-    if value is None:
-        return "none"
-    if value is True:
-        return "true"
-    if value is False:
-        return "false"
-    if isinstance(value, str):
-        return value
-    if isinstance(value, list):
-        return "[" + ", ".join(format_repr(item) for item in value) + "]"
-    if isinstance(value, tuple):
-        if not value:
-            return "()"
-        items = ", ".join(format_repr(item) for item in value)
-        if len(value) == 1:
-            items += ","
-        return "(" + items + ")"
-    if isinstance(value, dict):
-        return "{" + ", ".join(
-            f"{format_repr(key)}: {format_repr(item)}"
-            for key, item in value.items()
-        ) + "}"
-    if isinstance(value, SetValue):
-        if not value.values:
-            return "set()"
-        return "{" + ", ".join(format_repr(item) for item in value.values) + "}"
-    if isinstance(value, GeneratorValue):
-        return f"<generator {value.function.name}>"
-    if isinstance(value, Function):
-        return f"<fn {value.name}>"
-    if isinstance(value, Builtin):
-        return f"<builtin {value.name}>"
-    if isinstance(value, ClassValue):
-        return f"<class {value.name}>"
-    if isinstance(value, InterfaceValue):
-        return f"<interface {value.name}>"
-    if isinstance(value, SuperValue):
-        return f"<super {value.owner.name}>"
-    if isinstance(value, Instance):
-        if is_exception_class(value.klass):
-            message = value.fields.get("message")
-            if message is not None:
-                return f"{value.klass.name}: {format_value(message)}"
-            return value.klass.name
-        return f"<{value.klass.name} instance>"
-    if isinstance(value, BoundMethod):
-        return f"<method {value.function.name}>"
-    return str(value)
+    return runtime.format_value(value, _format_custom)
 
 
 def format_repr(value: Any) -> str:
-    if isinstance(value, str):
-        escaped = value.replace("\\", "\\\\").replace('"', '\\"')
-        escaped = escaped.replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
-        return f'"{escaped}"'
-    return format_value(value)
+    return runtime.format_repr(value, _format_custom)
+
+
+def _identity_types() -> tuple[type, ...]:
+    return (
+        Function,
+        Builtin,
+        ClassValue,
+        Instance,
+        BoundMethod,
+        GeneratorValue,
+        InterfaceValue,
+        SuperValue,
+    )
 
 
 class Interpreter:
@@ -1226,12 +1086,7 @@ class Interpreter:
         self, expression: nodes.UnaryExpression, environment: Environment
     ) -> Any:
         value = self._evaluate(expression.operand, environment)
-        if expression.operator == "MINUS":
-            self._require_number(value, expression.line)
-            return -value
-        if expression.operator in {"NOT", "BANG"}:
-            return not is_truthy(value)
-        raise IaRuntimeError(f"Opérateur unaire inconnu '{expression.operator}'")
+        return runtime.unary_operation(expression.operator, value, expression.line)
 
     def _binary(
         self, expression: nodes.BinaryExpression, environment: Environment
@@ -1250,35 +1105,9 @@ class Interpreter:
 
         left = self._evaluate(expression.left, environment)
         right = self._evaluate(expression.right, environment)
-        if operator == "EQUAL_EQUAL":
-            return self._equal(left, right)
-        if operator == "BANG_EQUAL":
-            return not self._equal(left, right)
-        if operator == "PLUS":
-            if self._is_number(left) and self._is_number(right):
-                return left + right
-            if isinstance(left, str) and isinstance(right, str):
-                return left + right
-            if isinstance(left, list) and isinstance(right, list):
-                return left + right
-            raise IaRuntimeError(f"Operande de '+' invalide (ligne {expression.line})")
-        if operator in {"MINUS", "STAR", "SLASH", "PERCENT"}:
-            self._require_number(left, expression.line)
-            self._require_number(right, expression.line)
-            if operator == "MINUS":
-                return left - right
-            if operator == "STAR":
-                return left * right
-            if right == 0:
-                raise IaRuntimeError(
-                    f"Division par zéro (ligne {expression.line})"
-                )
-            if operator == "SLASH":
-                return left / right
-            return left % right
-        if operator in {"LESS", "LESS_EQUAL", "GREATER", "GREATER_EQUAL"}:
-            return self._compare(left, right, operator, expression.line)
-        raise IaRuntimeError(f"Opérateur inconnu '{operator}'")
+        return runtime.binary_operation(
+            operator, left, right, expression.line, self._equal
+        )
 
     def _invoke_callable(self, callee: Any, arguments: list[Any], line: int) -> Any:
         if isinstance(callee, Builtin):
@@ -1327,24 +1156,9 @@ class Interpreter:
         return self._invoke_callable(callee, arguments, expression.line)
 
     def _index(self, object_value: Any, index: Any, line: int) -> Any:
-        if isinstance(object_value, dict):
-            try:
-                if index not in object_value:
-                    raise IaRuntimeError(
-                        f"Clé inconnue '{index}' (ligne {line})"
-                    )
-                return object_value[index]
-            except TypeError as error:
-                raise IaRuntimeError(
-                    f"Clé de dictionnaire non hachable (ligne {line})"
-                ) from error
-        if isinstance(object_value, (list, tuple, str)):
-            self._require_integer(index, line)
-            normalized = index if index >= 0 else len(object_value) + index
-            if normalized < 0 or normalized >= len(object_value):
-                raise IaRuntimeError(f"Index hors limites (ligne {line})")
-            return object_value[normalized]
-        raise IaRuntimeError(f"Indexation impossible (ligne {line})")
+        return runtime.get_index(
+            object_value, index, line, "Entier attendu pour un index"
+        )
 
     def _assign(
         self, target: nodes.Expression, value: Any, environment: Environment
@@ -1360,84 +1174,35 @@ class Interpreter:
             raise IaRuntimeError("Cible d’affectation invalide")
         object_value = self._evaluate(target.object, environment)
         index = self._evaluate(target.index, environment)
-        if isinstance(object_value, list):
-            self._require_integer(index, target.line)
-            normalized = index if index >= 0 else len(object_value) + index
-            if normalized < 0 or normalized >= len(object_value):
-                raise IaRuntimeError(
-                    f"Index hors limites (ligne {target.line})"
-                )
-            object_value[normalized] = value
-            return
-        if isinstance(object_value, dict):
-            try:
-                object_value[index] = value
-            except TypeError as error:
-                raise IaRuntimeError(
-                    f"Clé de dictionnaire non hachable (ligne {target.line})"
-                ) from error
-            return
-        raise IaRuntimeError(f"Affectation indexée impossible (ligne {target.line})")
+        runtime.set_index(
+            object_value,
+            index,
+            value,
+            target.line,
+            "Entier attendu pour un index",
+        )
 
     @staticmethod
     def _compare(left: Any, right: Any, operator: str, line: int) -> bool:
-        comparable_numbers = Interpreter._is_number(left) and Interpreter._is_number(right)
-        comparable_strings = isinstance(left, str) and isinstance(right, str)
-        if not comparable_numbers and not comparable_strings:
-            raise IaRuntimeError(f"Comparaison invalide (ligne {line})")
-        if operator == "LESS":
-            return left < right
-        if operator == "LESS_EQUAL":
-            return left <= right
-        if operator == "GREATER":
-            return left > right
-        return left >= right
+        return runtime.compare_values(left, right, operator, line)
 
     def _set_contains(self, set_value: SetValue, value: Any) -> bool:
-        return any(self._equal(value, existing) for existing in set_value.values)
+        return runtime.set_contains(set_value, value, _identity_types())
 
     def _equal(self, left: Any, right: Any) -> bool:
-        if self._is_number(left) and self._is_number(right):
-            return left == right
-        identity_types = (
-            Function,
-            Builtin,
-            ClassValue,
-            Instance,
-            BoundMethod,
-            GeneratorValue,
-            InterfaceValue,
-            SuperValue,
-        )
-        if isinstance(left, identity_types) or isinstance(right, identity_types):
-            return left is right
-        if isinstance(left, SetValue) or isinstance(right, SetValue):
-            if not isinstance(left, SetValue) or not isinstance(right, SetValue):
-                return False
-            if len(left.values) != len(right.values):
-                return False
-            return all(self._set_contains(right, item) for item in left.values)
-        if type(left) is not type(right):
-            return False
-        if isinstance(left, tuple):
-            return len(left) == len(right) and all(
-                self._equal(a, b) for a, b in zip(left, right)
-            )
-        return left == right
+        return runtime.equal_values(left, right, _identity_types())
 
     @staticmethod
     def _is_number(value: Any) -> bool:
-        return isinstance(value, (int, float)) and not isinstance(value, bool)
+        return runtime.is_number(value)
 
     @staticmethod
     def _require_number(value: Any, line: int) -> None:
-        if not Interpreter._is_number(value):
-            raise IaRuntimeError(f"Nombre attendu (ligne {line})")
+        runtime.require_number(value, line)
 
     @staticmethod
     def _require_integer(value: Any, line: int) -> None:
-        if not isinstance(value, int) or isinstance(value, bool):
-            raise IaRuntimeError(f"Entier attendu pour un index (ligne {line})")
+        runtime.require_integer(value, line, "Entier attendu pour un index")
 
     @staticmethod
     def _require_math_integer(value: Any, line: int) -> None:
@@ -1452,29 +1217,12 @@ class Interpreter:
         minimum: int,
         maximum: int | None = None,
     ) -> None:
-        valid = len(arguments) >= minimum and (
-            maximum is None or len(arguments) <= maximum
-        )
-        if not valid:
-            if maximum is None or minimum == maximum:
-                expected = str(minimum)
-            else:
-                expected = f"{minimum} à {maximum}"
-            raise IaRuntimeError(
-                f"'{name}' attend {expected} argument(s), reçu {len(arguments)} "
-                f"(ligne {line})"
-            )
+        runtime.check_arity(name, arguments, line, minimum, maximum)
 
     def _number_list(
         self, value: Any, name: str, line: int, allow_empty: bool = True
     ) -> list[Any]:
-        if not isinstance(value, list):
-            raise IaRuntimeError(f"'{name}' attend un tableau (ligne {line})")
-        if not allow_empty and not value:
-            raise IaRuntimeError(f"'{name}' attend un tableau non vide (ligne {line})")
-        for item in value:
-            self._require_number(item, line)
-        return value
+        return runtime.number_list(value, name, line, allow_empty)
 
     def _builtin_abs(self, arguments: list[Any], line: int) -> Any:
         self._arity("abs", arguments, line, 1)
