@@ -54,6 +54,14 @@ PYTHONPATH=src python3 -m ia --lint examples/type_annotations.ia
 
 Le linter signale progressivement les paramètres, variables locales, imports et fonctions non exportées inutilisés, les clés de dictionnaire littérales dupliquées, les conditions booléennes constantes et le code inaccessible après `return`, `throw`, `break` ou `continue`. Les variables globales, les conditions non littérales et les clés dynamiques ne sont pas analysées pour limiter les faux positifs.
 
+### Trace d’exécution
+
+```bash
+PYTHONPATH=src python3 -m ia --trace examples/general.ia
+```
+
+Le mode `--trace` écrit sur `stderr` la ligne et le type de chaque instruction exécutée, y compris dans les generators. La sortie standard du programme reste inchangée.
+
 ### Fonctionnalités disponibles
 
 - variables, affectations, nombres, chaînes, booléens et `none` ;

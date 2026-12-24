@@ -212,9 +212,11 @@ class Interpreter:
         prompt_stream: TextIO | None = None,
         base_dir: str | Path | None = None,
         root_dir: str | Path | None = None,
+        trace_stream: TextIO | None = None,
     ):
         self.input_stream = sys.stdin if input_stream is None else input_stream
         self.prompt_stream = sys.stdout if prompt_stream is None else prompt_stream
+        self.trace_stream = trace_stream
         self.initial_base_dir = Path(base_dir).resolve() if base_dir is not None else Path.cwd().resolve()
         self.root_dir = Path(root_dir).resolve() if root_dir is not None else self.initial_base_dir
         self.base_dir = self.initial_base_dir
@@ -225,6 +227,7 @@ class Interpreter:
         self.globals = Environment()
         self.exception_class = self._create_exception_class()
         self.output: list[str] = []
+        self._trace_lock = threading.Lock()
         self._local = threading.local()
         self.function_depth = 0
         self.loop_depth = 0
@@ -333,7 +336,17 @@ class Interpreter:
             target.define(name, builtin)
         target.define("Exception", self.exception_class)
 
+    def _trace(self, statement: nodes.Statement) -> None:
+        if self.trace_stream is None:
+            return
+        with self._trace_lock:
+            self.trace_stream.write(
+                f"--> ligne {statement.line} ({type(statement).__name__})\n"
+            )
+            self.trace_stream.flush()
+
     def _execute(self, statement: nodes.Statement, environment: Environment) -> None:
+        self._trace(statement)
         if isinstance(statement, nodes.LetStatement):
             value = self._evaluate(statement.value, environment)
             if statement.type_annotation is not None:
