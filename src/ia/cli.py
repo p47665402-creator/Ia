@@ -93,7 +93,9 @@ def main(argv: list[str] | None = None) -> int:
                 print(line)
             return 0
         if args.vm:
-            output = VM().run(compile_program(statements))
+            output = VM(
+                base_dir=source_path.resolve().parent, root_dir=Path.cwd()
+            ).run(compile_program(statements))
         else:
             debugger = Debugger(source=source) if args.debug else None
             with ExitStack() as stack:

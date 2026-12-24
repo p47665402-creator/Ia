@@ -2,7 +2,7 @@
 
 ## Langage généraliste
 
-Ia est un prototype de langage généraliste avec une syntaxe proche du C. Il permet d’écrire des programmes avec des variables, des fonctions, des classes et leur héritage, des exceptions, des compréhensions, des fonctions anonymes, des conditions, des boucles, des tableaux et des dictionnaires. Un compilateur et une VM progressifs couvrent déjà un sous-ensemble impératif du langage.
+Ia est un prototype de langage généraliste avec une syntaxe proche du C. Il permet d’écrire des programmes avec des variables, des fonctions, des classes et leur héritage, des exceptions, des compréhensions, des fonctions anonymes, des conditions, des boucles, des tableaux et des dictionnaires. Un compilateur et une VM couvrent les constructions du langage généraliste, tandis que l’interpréteur reste le mode par défaut.
 
 ```ia
 fn add(a, b) {
@@ -75,14 +75,17 @@ PYTHONPATH=src python3 -m ia --debug examples/debugger.ia
 
 Le mode `--debug` s’arrête avant la première instruction. Les commandes `break`, `clear`, `step`, `next`, `continue`, `info`, `bt`, `list` et `quit` permettent de poser des points d’arrêt, d’avancer dans le code, d’inspecter les variables et d’afficher la pile d’appels. Les messages du débogueur sont écrits sur `stderr`. Consultez le [guide du débogueur](docs/debugger.md) pour le détail des commandes.
 
-### Compilateur et VM progressifs
+### Compilateur et VM
 
 ```bash
 PYTHONPATH=src python3 -m ia --compile examples/vm.ia
 PYTHONPATH=src python3 -m ia --vm examples/vm.ia
+PYTHONPATH=src python3 -m ia --vm examples/module_demo.ia
+PYTHONPATH=src python3 -m ia --vm examples/advanced_classes.ia
+PYTHONPATH=src python3 -m ia --vm examples/generators.ia
 ```
 
-`--compile` affiche le bytecode ; `--vm` compile puis exécute le programme avec la VM Ia. Cette première VM prend en charge les variables, expressions, tableaux, tuples, dictionnaires, sets, conditions, boucles `for` et `for...in`, fonctions, fermetures et plusieurs builtin essentiels. Les imports, classes, exceptions, generators et annotations de types sont encore refusés explicitement. Consultez le [guide de la VM](docs/vm.md) pour la liste exacte du sous-ensemble.
+`--compile` affiche le bytecode ; `--vm` compile puis exécute le programme avec la VM Ia. La VM couvre les variables, expressions, collections, conditions, boucles, fonctions et fermetures, classes et héritage, modules, exceptions, generators, compréhensions, annotations de types runtime et builtin. Les constructions du langage ne sont pas simulées par un repli vers l’interpréteur. Consultez le [guide de la VM](docs/vm.md) pour la liste précise et les limites des modes.
 
 ### Mode restreint `--sandbox`
 

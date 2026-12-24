@@ -57,12 +57,16 @@ class Parser:
             return self._block(self._previous())
         return self._expression_statement()
 
+    def _type_name(self, message: str) -> str:
+        if self._match("NONE"):
+            return self._previous().value
+        return self._consume("IDENT", message).value
+
     def _let(self, keyword: Token) -> nodes.LetStatement:
         name = self._consume("IDENT", "Nom de variable attendu")
         type_annotation = None
         if self._match("COLON"):
-            type_token = self._consume("IDENT", "Type attendu après ':'")
-            type_annotation = type_token.value
+            type_annotation = self._type_name("Type attendu après ':'")
         self._consume("EQUAL", "'=' attendu après le nom")
         value = self._expression()
         self._consume("SEMICOLON", "';' attendu après la déclaration")
@@ -84,8 +88,7 @@ class Parser:
                 parameters.append(parameter.value)
                 param_type = None
                 if self._match("COLON"):
-                    type_token = self._consume("IDENT", "Type attendu après ':'")
-                    param_type = type_token.value
+                    param_type = self._type_name("Type attendu après ':'")
                 parameter_types.append(param_type)
                 if not self._match("COMMA"):
                     break
@@ -99,8 +102,7 @@ class Parser:
         parameters, parameter_types = self._parameters()
         return_type = None
         if self._match("COLON"):
-            type_token = self._consume("IDENT", "Type de retour attendu après ':'")
-            return_type = type_token.value
+            return_type = self._type_name("Type de retour attendu après ':'")
         brace = self._consume("LBRACE", "'{' attendu avant le corps de la fonction")
         body = self._block(brace)
         return nodes.FunctionDeclaration(
@@ -120,8 +122,7 @@ class Parser:
         parameters, parameter_types = self._parameters()
         return_type = None
         if self._match("COLON"):
-            type_token = self._consume("IDENT", "Type de retour attendu après ':'")
-            return_type = type_token.value
+            return_type = self._type_name("Type de retour attendu après ':'")
         brace = self._consume("LBRACE", "'{' attendu avant le corps de la fonction")
         body = self._block(brace)
         return nodes.FunctionExpression(
@@ -191,8 +192,7 @@ class Parser:
         parameters, parameter_types = self._parameters()
         return_type = None
         if self._match("COLON"):
-            type_token = self._consume("IDENT", "Type de retour attendu après ':'")
-            return_type = type_token.value
+            return_type = self._type_name("Type de retour attendu après ':'")
         if self._match("SEMICOLON"):
             return nodes.MethodSignature(
                 name.value, parameters, parameter_types, return_type, keyword.line
