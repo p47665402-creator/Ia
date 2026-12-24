@@ -16,7 +16,16 @@ Sur POSIX, lorsque ces limites sont disponibles, le worker impose aussi une limi
 
 ## `--sandbox` et `--isolated`
 
-`--sandbox` conserve le confinement des fichiers et imports dans un répertoire temporaire et lance maintenant l’interpréteur dans un processus enfant. `--isolated` permet d’appliquer une isolation similaire à la VM.
+`--isolated` lance le programme dans un processus enfant avec timeout et limites de ressources, sans activer le backend Linux du sandbox. `--sandbox` conserve le confinement applicatif des fichiers et imports dans un répertoire temporaire.
+
+Sous Linux, `--sandbox` active en plus un backend **fail-closed** :
+
+- des namespaces utilisateur, mount et réseau sont créés, la propagation des montages est rendue privée et les capabilities sont retirées avant l’activation de Landlock ;
+- Landlock applique une allowlist filesystem : les chemins runtime sont en lecture/exécution, la source est en lecture et le répertoire temporaire est le seul répertoire de travail en lecture/écriture (`/dev/null` reste accessible en écriture) ; les actions Landlock gérées hors de cette allowlist sont refusées ;
+- le nouveau namespace réseau ne fournit pas d’interface externe ; les tests vérifient aussi l’inaccessibilité d’un serveur loopback du parent ;
+- si un namespace, Landlock ou une règle ne peut pas être établi, le programme enfant n’est pas exécuté et la commande retourne une erreur au lieu de rétrograder silencieusement.
+
+Le répertoire temporaire est créé par le parent afin que la politique Landlock connaisse son chemin exact. `linux_sandbox.is_available()` fournit une sonde de pré-vérification pour les tests et la CI ; elle ne désactive jamais le mode fail-closed de l’exécution.
 
 Le lanceur utilise :
 
@@ -26,9 +35,9 @@ Le lanceur utilise :
 - une borne de un Mio par flux de sortie standard ou d’erreur par défaut, configurable avec `--max-output-bytes` ;
 - sur POSIX, une limite CPU de cinq secondes, 256 Mio d’espace d’adressage, 1 Mio de taille de fichier, 64 descripteurs ouverts et l’interdiction des core dumps.
 
-Sur Windows, les limites POSIX ne sont pas appliquées ; le timeout et la borne de sortie restent disponibles, mais ils ne constituent pas une isolation équivalente.
+Sur Windows et les autres plateformes non Linux, seuls le confinement applicatif et les limites de processus restent disponibles ; ils ne constituent pas une isolation équivalente au backend Linux.
 
-`--max-steps` permet aussi de borner le nombre d’instructions ou d’évaluations dans l’API et la CLI. Ces mécanismes ne fournissent pas les namespaces, le contrôle d’accès complet au système de fichiers ou un seccomp généraliste. Le code non fiable ne doit pas être exécuté sans une isolation système supplémentaire adaptée.
+`--max-steps` permet aussi de borner le nombre d’instructions ou d’évaluations dans l’API et la CLI. Landlock ne couvre pas tous les appels système (`stat`, `access`, `chdir`, `chmod` et autres), les descripteurs ouverts avant l’activation ne sont pas rétroactivement confinés, et il n’y a pas de seccomp généraliste, de namespace PID ou de cgroup dans ce backend. Une évasion du noyau ou du namespace reste possible en théorie. **Ce mode n’est pas un conteneur sécurisé et ne certifie pas l’exécution de code hostile.** Pour ce cas, utilisez un conteneur ou une VM externe avec une politique default-deny, des secrets absents et une isolation supplémentaire adaptée.
 
 ## Ia Native
 
@@ -39,5 +48,5 @@ Le port ARM32/ARM64 reste un travail distinct décrit dans `arm-native-port.md`.
 ## Tests
 
 ```bash
-PYTHONPATH=src python3 -m unittest tests.test_regex_security tests.test_isolation tests.test_parser_robustness tests.test_native_adversarial -v
+PYTHONPATH=src python3 -m unittest tests.test_regex_security tests.test_isolation tests.test_linux_sandbox tests.test_parser_robustness tests.test_native_adversarial -v
 ```

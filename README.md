@@ -97,7 +97,7 @@ PYTHONPATH=src python3 -m ia --vm examples/generators.ia
 PYTHONPATH=src python3 -m ia --sandbox examples/sandbox.ia
 ```
 
-Le mode `--sandbox` crée un répertoire temporaire, confine les opérations du module `files` et les imports, puis lance l’interpréteur dans un processus enfant avec timeout et limites POSIX. Le mode `--isolated` propose une isolation similaire pour la VM. Les options `--timeout`, `--max-steps` et `--max-output-bytes` permettent de borner l’exécution et les flux de sortie ; l’environnement hérité est réduit au nécessaire. Ces mécanismes ne fournissent pas les namespaces ni un seccomp généraliste : le code non fiable nécessite une isolation système supplémentaire. Consultez [la documentation de sécurité](docs/security.md).
+Le mode `--sandbox` crée un répertoire temporaire, confine les opérations du module `files` et les imports, puis lance l’interpréteur dans un processus enfant avec timeout et limites POSIX. Sous Linux, il active aussi des namespaces utilisateur, mount et réseau avec Landlock en mode fail-closed : si l’isolation ne peut pas être établie, le programme n’est pas exécuté. Le mode `--isolated` propose une isolation de processus similaire pour la VM, sans ce backend Linux. Les options `--timeout`, `--max-steps` et `--max-output-bytes` permettent de borner l’exécution et les flux de sortie ; l’environnement hérité est réduit au nécessaire. Sur les plateformes non Linux, seul le confinement applicatif reste disponible. **Le sandbox n’est pas un conteneur sécurisé** : pour du code hostile, utilisez une isolation externe adaptée. Consultez [la documentation de sécurité](docs/security.md).
 
 ### Fonctionnalités disponibles
 

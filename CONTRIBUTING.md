@@ -26,4 +26,4 @@ PYTHONPATH=src python3 -m compileall -q src examples
 
 ## Sécurité
 
-Ne contournez pas `validate_program` et ne désactivez pas le filtre seccomp. Toute extension des instructions ou des appels système autorisés doit être accompagnée d’une analyse de sécurité et de tests de rejet.
+Ne contournez pas `validate_program` et ne désactivez pas le filtre seccomp. Ne désactivez pas non plus les namespaces, Landlock, la suppression des capabilities ou le mode fail-closed du backend Linux. Toute extension des instructions, des appels système ou des règles d’isolation doit être accompagnée d’une analyse de sécurité et de tests de rejet ou de contournement.

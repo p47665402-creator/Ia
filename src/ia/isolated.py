@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import math
 import os
 import signal
@@ -11,6 +12,11 @@ try:
     import resource
 except ImportError:
     resource = None
+
+if sys.platform.startswith("linux"):
+    from . import linux_sandbox as linux_backend
+else:
+    linux_backend = None
 
 
 DEFAULT_TIMEOUT = 2.0
@@ -91,6 +97,9 @@ def run_isolated(
     command: list[str],
     timeout: float = DEFAULT_TIMEOUT,
     max_output_bytes: int = DEFAULT_MAX_OUTPUT_BYTES,
+    linux_sandbox: bool = False,
+    sandbox_root: str | None = None,
+    source_path: str | None = None,
 ) -> int:
     if not math.isfinite(timeout) or timeout <= 0:
         raise ValueError("Le délai d’exécution doit être strictement positif et fini")
@@ -101,6 +110,34 @@ def run_isolated(
     ):
         raise ValueError("La borne de sortie doit être un entier strictement positif")
     environment = _child_environment()
+    child_setup = _limit_child_resources
+    if linux_sandbox:
+        if (
+            linux_backend is None
+            or sandbox_root is None
+            or source_path is None
+        ):
+            print("ia: configuration du sandbox Linux incomplète", file=sys.stderr)
+            return 1
+        try:
+            sandbox_environment = linux_backend.environment_for(
+                source_path, sandbox_root
+            )
+        except (linux_backend.SandboxSetupError, OSError) as error:
+            print(f"ia: isolation Linux indisponible : {error}", file=sys.stderr)
+            return 1
+        environment.update(sandbox_environment)
+        sandbox_rules = json.loads(
+            sandbox_environment["IA_LINUX_SANDBOX_RULES"]
+        )
+        sandbox_handled = int(
+            sandbox_environment["IA_LINUX_SANDBOX_HANDLED"]
+        )
+
+        def child_setup() -> None:
+            _limit_child_resources()
+            linux_backend.apply(sandbox_rules, sandbox_handled)
+
     try:
         process = subprocess.Popen(
             command,
@@ -111,10 +148,10 @@ def run_isolated(
             bufsize=1,
             env=environment,
             close_fds=True,
-            preexec_fn=_limit_child_resources if os.name == "posix" else None,
+            preexec_fn=child_setup if os.name == "posix" else None,
             start_new_session=os.name == "posix",
         )
-    except OSError as error:
+    except (OSError, subprocess.SubprocessError) as error:
         print(f"ia: impossible de lancer l’isolation : {error}", file=sys.stderr)
         return 1
 
