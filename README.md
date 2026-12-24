@@ -4,6 +4,8 @@
 
 Ia est un prototype de langage généraliste avec une syntaxe proche du C. Il permet d’écrire des programmes avec des variables, des fonctions, des classes et leur héritage, des exceptions, des compréhensions, des fonctions anonymes, des conditions, des boucles, des tableaux et des dictionnaires. Un compilateur et une VM couvrent les constructions du langage généraliste, tandis que l’interpréteur reste le mode par défaut.
 
+Consultez [l’architecture du langage](docs/architecture.md) pour le détail des couches, de la runtime commune et des deux moteurs d’exécution.
+
 ```ia
 fn add(a, b) {
   return a + b;
