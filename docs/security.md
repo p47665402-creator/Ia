@@ -17,14 +17,15 @@ Une expression coûteuse ou un résultat excessif produit une erreur Ia. Ces pro
 
 `--sandbox` conserve le confinement des fichiers et imports dans un répertoire temporaire et lance maintenant l’interpréteur dans un processus enfant. `--isolated` permet d’appliquer une isolation similaire à la VM.
 
-Le lanceur utilise, sur POSIX :
+Le lanceur utilise :
 
-- un délai maximal de deux secondes par défaut, configurable avec `--timeout` ;
-- une limite CPU de cinq secondes ;
-- 256 Mio d’espace d’adressage ;
-- 1 Mio de taille de fichier ;
-- 64 descripteurs ouverts ;
-- l’interdiction des core dumps.
+- un délai maximal de deux secondes par défaut, configurable avec `--timeout`, qui doit être fini et strictement positif ;
+- un environnement minimal limité aux variables nécessaires au Python et au projet, sans copie générale des secrets ;
+- stdin reconnecté à `DEVNULL` et fermeture des descripteurs hérités ;
+- une borne de un Mio par flux de sortie standard ou d’erreur par défaut, configurable avec `--max-output-bytes` ;
+- sur POSIX, une limite CPU de cinq secondes, 256 Mio d’espace d’adressage, 1 Mio de taille de fichier, 64 descripteurs ouverts et l’interdiction des core dumps.
+
+Sur Windows, les limites POSIX ne sont pas appliquées ; le timeout et la borne de sortie restent disponibles, mais ils ne constituent pas une isolation équivalente.
 
 `--max-steps` permet aussi de borner le nombre d’instructions ou d’évaluations dans l’API et la CLI. Ces mécanismes ne fournissent pas les namespaces, le contrôle d’accès complet au système de fichiers ou un seccomp généraliste. Le code non fiable ne doit pas être exécuté sans une isolation système supplémentaire adaptée.
 

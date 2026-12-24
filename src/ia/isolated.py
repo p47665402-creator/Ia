@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import os
 import signal
 import subprocess
@@ -13,9 +14,38 @@ except ImportError:
 
 
 DEFAULT_TIMEOUT = 2.0
+DEFAULT_MAX_OUTPUT_BYTES = 1024 * 1024
 _MAX_ADDRESS_SPACE = 256 * 1024 * 1024
 _MAX_FILE_SIZE = 1024 * 1024
 _MAX_OPEN_FILES = 64
+_OUTPUT_CHUNK_CHARACTERS = 8192
+_ENVIRONMENT_KEYS = {
+    "PATH",
+    "PYTHONPATH",
+    "PYTHONHOME",
+    "LANG",
+    "LC_ALL",
+    "TZ",
+    "HOME",
+    "USERPROFILE",
+    "SYSTEMROOT",
+    "COMSPEC",
+    "PATHEXT",
+    "SYSTEMDRIVE",
+    "TMPDIR",
+    "TEMP",
+    "TMP",
+}
+
+
+def _child_environment() -> dict[str, str]:
+    environment = {
+        key: value
+        for key, value in os.environ.items()
+        if key.upper() in _ENVIRONMENT_KEYS
+    }
+    environment["PYTHONUNBUFFERED"] = "1"
+    return environment
 
 
 def _limit_child_resources() -> None:
@@ -28,10 +58,19 @@ def _limit_child_resources() -> None:
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
 
 
-def _forward_stream(stream, target) -> None:
+def _forward_stream(stream, target, process, max_bytes: int, exceeded) -> None:
+    total = 0
     try:
-        for line in stream:
-            target.write(line)
+        while True:
+            chunk = stream.read(_OUTPUT_CHUNK_CHARACTERS)
+            if not chunk:
+                break
+            total += len(chunk.encode("utf-8", errors="replace"))
+            if total > max_bytes:
+                exceeded.set()
+                _kill_process_group(process)
+                break
+            target.write(chunk)
             target.flush()
     finally:
         stream.close()
@@ -48,20 +87,30 @@ def _kill_process_group(process: subprocess.Popen) -> None:
         process.kill()
 
 
-def run_isolated(command: list[str], timeout: float = DEFAULT_TIMEOUT) -> int:
-    if timeout <= 0:
-        raise ValueError("Le délai d’exécution doit être strictement positif")
-    environment = os.environ.copy()
-    environment["PYTHONUNBUFFERED"] = "1"
+def run_isolated(
+    command: list[str],
+    timeout: float = DEFAULT_TIMEOUT,
+    max_output_bytes: int = DEFAULT_MAX_OUTPUT_BYTES,
+) -> int:
+    if not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError("Le délai d’exécution doit être strictement positif et fini")
+    if (
+        isinstance(max_output_bytes, bool)
+        or not isinstance(max_output_bytes, int)
+        or max_output_bytes <= 0
+    ):
+        raise ValueError("La borne de sortie doit être un entier strictement positif")
+    environment = _child_environment()
     try:
         process = subprocess.Popen(
             command,
-            stdin=None,
+            stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
             bufsize=1,
             env=environment,
+            close_fds=True,
             preexec_fn=_limit_child_resources if os.name == "posix" else None,
             start_new_session=os.name == "posix",
         )
@@ -69,11 +118,16 @@ def run_isolated(command: list[str], timeout: float = DEFAULT_TIMEOUT) -> int:
         print(f"ia: impossible de lancer l’isolation : {error}", file=sys.stderr)
         return 1
 
+    output_exceeded = threading.Event()
     stdout_thread = threading.Thread(
-        target=_forward_stream, args=(process.stdout, sys.stdout), daemon=True
+        target=_forward_stream,
+        args=(process.stdout, sys.stdout, process, max_output_bytes, output_exceeded),
+        daemon=True,
     )
     stderr_thread = threading.Thread(
-        target=_forward_stream, args=(process.stderr, sys.stderr), daemon=True
+        target=_forward_stream,
+        args=(process.stderr, sys.stderr, process, max_output_bytes, output_exceeded),
+        daemon=True,
     )
     stdout_thread.start()
     stderr_thread.start()
@@ -91,4 +145,11 @@ def run_isolated(command: list[str], timeout: float = DEFAULT_TIMEOUT) -> int:
         return_code = 1
     stdout_thread.join(timeout=1)
     stderr_thread.join(timeout=1)
+    if output_exceeded.is_set():
+        print("ia: sortie standard ou erreur trop volumineuse", file=sys.stderr)
+        return 1
+    if stdout_thread.is_alive() or stderr_thread.is_alive():
+        _kill_process_group(process)
+        print("ia: flux de sortie non fermés", file=sys.stderr)
+        return 1
     return return_code if return_code >= 0 else 1
