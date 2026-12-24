@@ -90,6 +90,7 @@ class Compiler:
         self.scope_depth = 0
         self.loops = []
         self.temporary_counter = 0
+        self._hoist_functions(statements)
         for statement in statements:
             self._statement(statement)
         line = statements[-1].line if statements else 0
@@ -211,6 +212,7 @@ class Compiler:
     def _block(self, statement: nodes.BlockStatement) -> None:
         self._emit("ENTER_SCOPE", line=statement.line)
         self.scope_depth += 1
+        self._hoist_functions(list(statement.statements))
         for item in statement.statements:
             self._statement(item)
         self.scope_depth -= 1
@@ -244,6 +246,16 @@ class Compiler:
         )
         self._emit("INTERFACE", spec, statement.line)
         self._emit("DEFINE_VAR", statement.name, statement.line)
+
+    def _hoist_functions(self, statements: list[nodes.Statement]) -> None:
+        for statement in statements:
+            declaration = (
+                statement.declaration
+                if isinstance(statement, nodes.ExportStatement)
+                else statement
+            )
+            if isinstance(declaration, nodes.FunctionDeclaration):
+                self._function_declaration(declaration)
 
     def _function_declaration(self, statement: nodes.FunctionDeclaration) -> None:
         function = self._compile_function(statement)

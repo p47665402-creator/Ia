@@ -261,6 +261,33 @@ class Interpreter:
             self._local.call_stack = []
         return self._local.call_stack
 
+    def _define_function(
+        self, statement: nodes.FunctionDeclaration, environment: Environment
+    ) -> None:
+        environment.define(
+            statement.name,
+            Function(
+                statement.name,
+                statement.parameters,
+                statement.body,
+                environment,
+                statement.parameter_types,
+                statement.return_type,
+            ),
+        )
+
+    def _hoist_functions(
+        self, statements: list[nodes.Statement], environment: Environment
+    ) -> None:
+        for statement in statements:
+            declaration = (
+                statement.declaration
+                if isinstance(statement, nodes.ExportStatement)
+                else statement
+            )
+            if isinstance(declaration, nodes.FunctionDeclaration):
+                self._define_function(declaration, environment)
+
     def interpret(self, statements: list[nodes.Statement]) -> list[str]:
         self.globals = Environment()
         self.exception_class = self._create_exception_class()
@@ -275,6 +302,7 @@ class Interpreter:
         self.export_stack = []
         self._install_builtins()
         try:
+            self._hoist_functions(statements, self.globals)
             for statement in statements:
                 self._execute(statement, self.globals)
         except ThrowSignal as signal:
@@ -383,17 +411,7 @@ class Interpreter:
             self._execute_block(statement, environment)
             return
         if isinstance(statement, nodes.FunctionDeclaration):
-            environment.define(
-                statement.name,
-                Function(
-                    statement.name,
-                    statement.parameters,
-                    statement.body,
-                    environment,
-                    statement.parameter_types,
-                    statement.return_type,
-                ),
-            )
+            self._define_function(statement, environment)
             return
         if isinstance(statement, nodes.InterfaceDeclaration):
             environment.define(
@@ -527,6 +545,7 @@ class Interpreter:
         self, block: nodes.BlockStatement, environment: Environment
     ) -> None:
         block_environment = Environment(environment)
+        self._hoist_functions(list(block.statements), block_environment)
         for statement in block.statements:
             self._execute(statement, block_environment)
 
@@ -841,6 +860,7 @@ class Interpreter:
         self.loading_modules.add(candidate)
         self.export_stack.append(set())
         try:
+            self._hoist_functions(statements, module_environment)
             for statement in statements:
                 self._execute(statement, module_environment)
         finally:
