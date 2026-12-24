@@ -1,0 +1,14 @@
+let json = import "json";
+let data = json.parse('{"name":"Ia","values":[1,2]}');
+print json.stringify(data);
+
+let regex = import "regex";
+print regex.search("[0-9]+", "Ia 2026");
+print regex.replace("a", "aba", "x");
+
+let dates = import "dates";
+print dates.add_days("2024-01-31", 1);
+print type(dates.now());
+
+let files = import "files";
+print files.exists("README.md");

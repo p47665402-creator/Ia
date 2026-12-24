@@ -30,9 +30,10 @@ PYTHONPATH=src python3 -m ia examples/for_in.ia
 PYTHONPATH=src python3 -m ia examples/type_annotations.ia
 PYTHONPATH=src python3 -m ia examples/sets_tuples.ia
 PYTHONPATH=src python3 -m ia examples/generators.ia
+PYTHONPATH=src python3 -m ia examples/stdlib.ia
 ```
 
-L’exemple `sum.ia` demande deux entiers au clavier et affiche leur somme. L’exemple `module_demo.ia` illustre les imports, les exports et les fonctions mathématiques. Les exemples `collections.ia`, `iterators.ia` et `for_in.ia` illustrent les collections, les chaînes et l’itération. L’exemple `type_annotations.ia` illustre les annotations de types. L’exemple `sets_tuples.ia` illustre les tuples et les sets. L’exemple `generators.ia` illustre les generators paresseux avec `yield`.
+L’exemple `sum.ia` demande deux entiers au clavier et affiche leur somme. L’exemple `module_demo.ia` illustre les imports, les exports et les fonctions mathématiques. Les exemples `collections.ia`, `iterators.ia` et `for_in.ia` illustrent les collections, les chaînes et l’itération. L’exemple `type_annotations.ia` illustre les annotations de types. L’exemple `sets_tuples.ia` illustre les tuples et les sets. L’exemple `generators.ia` illustre les generators paresseux avec `yield`. L’exemple `stdlib.ia` illustre les modules standard.
 
 ### Fonctionnalités disponibles
 
@@ -55,6 +56,15 @@ L’exemple `sum.ia` demande deux entiers au clavier et affiche leur somme. L’
 - fonctions standard : `input`, `len`, `push`, `pop`, `range`, `set`, `tuple`, `add`, `remove`, `next`, `close`, `str`, `int`, `float`, `bool`, `keys`, `values`, `type`, `abs`, `sum`, `min`, `max` et `sqrt`.
 
 Le langage généraliste nécessite Python 3.10 ou supérieur et aucune dépendance externe. Il s’agit d’un socle généraliste en construction, pas encore d’un remplacement complet de C ou Python.
+
+### Modules standard
+
+- `import "json"` : `parse(text)` et `stringify(value)` ;
+- `import "files"` : `read(path)`, `write(path, content)` et `exists(path)` ;
+- `import "regex"` : `match`, `search`, `replace` et `split` ;
+- `import "dates"` : `now()` et `today()` en UTC, `parse(text)` et `add_days(date, days)`.
+
+Les chemins de `files` sont résolus depuis la racine du projet et ne peuvent pas en sortir. Les clés des dictionnaires convertis en JSON doivent être des chaînes.
 
 ### Termux ARM 32 et 64 bits
 
