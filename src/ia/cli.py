@@ -6,6 +6,7 @@ from .checker import TypeChecker
 from .errors import IaError
 from .interpreter import Interpreter
 from .lexer import Lexer
+from .linter import Linter
 from .parser import Parser
 
 
@@ -13,10 +14,16 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="ia", description="Exécute un programme écrit en langage Ia."
     )
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
         "--check",
         action="store_true",
         help="Vérifie les types statiquement sans exécuter le programme",
+    )
+    mode.add_argument(
+        "--lint",
+        action="store_true",
+        help="Analyse le code sans exécuter le programme",
     )
     parser.add_argument("source", help="Chemin du fichier .ia à exécuter")
     args = parser.parse_args(argv)
@@ -25,6 +32,17 @@ def main(argv: list[str] | None = None) -> int:
         source = source_path.read_text(encoding="utf-8")
         tokens = Lexer(source).tokenize()
         statements = Parser(tokens).parse()
+        if args.lint:
+            issues = Linter().lint(statements)
+            if issues:
+                for issue in issues:
+                    print(
+                        f"{source_path}:{issue.line}: [{issue.code}] {issue.message}",
+                        file=sys.stderr,
+                    )
+                return 1
+            print("Aucun problème de lint détecté.")
+            return 0
         if args.check:
             issues = TypeChecker().check(statements)
             if issues:
