@@ -52,7 +52,7 @@ Le mode `--check` analyse les annotations, les arguments et retours de fonctions
 PYTHONPATH=src python3 -m ia --lint examples/type_annotations.ia
 ```
 
-Le linter signale progressivement les paramètres, variables locales et imports inutilisés, les clés de dictionnaire littérales dupliquées, ainsi que le code inaccessible après `return`, `throw`, `break` ou `continue`. Les variables globales et les clés dynamiques ne sont pas analysées pour limiter les faux positifs.
+Le linter signale progressivement les paramètres, variables locales, imports et fonctions non exportées inutilisés, les clés de dictionnaire littérales dupliquées, ainsi que le code inaccessible après `return`, `throw`, `break` ou `continue`. Les variables globales et les clés dynamiques ne sont pas analysées pour limiter les faux positifs.
 
 ### Fonctionnalités disponibles
 
