@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
 from .errors import ProgramValidationError
-from .isa import EXIT_SYSCALL, MAX_PROGRAM_BYTES, STDOUT_FILENO, WRITE_SYSCALL
+from .isa import EXIT_SYSCALL, MAX_OUTPUT_BYTES, MAX_PROGRAM_BYTES, STDOUT_FILENO, WRITE_SYSCALL
 from .text import is_safe_text
 
 
@@ -107,6 +107,8 @@ def validate_program(code: bytes) -> ValidatedProgram:
             f"Instruction non autorisée à l’offset {offset}"
         )
 
+    if sum(length for _, length in writes) > MAX_OUTPUT_BYTES:
+        raise ProgramValidationError("La sortie totale dépasse la limite autorisée")
     if not writes:
         if data_offset != len(code):
             raise ProgramValidationError("Des données ne sont référencées par aucun write")
