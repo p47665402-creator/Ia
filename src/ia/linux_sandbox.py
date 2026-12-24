@@ -232,24 +232,52 @@ def is_available() -> bool:
         _landlock_abi()
     except SandboxSetupError:
         return False
-    flags = _CLONE_NEWUSER | _CLONE_NEWNS | _CLONE_NEWNET
     probe = (
-        "import ctypes, sys\n"
-        "libc = ctypes.CDLL(None, use_errno=True)\n"
-        f"sys.exit(0 if libc.unshare({flags}) == 0 else 1)\n"
+        "import json, os, tempfile\n"
+        "from pathlib import Path\n"
+        "from ia import linux_sandbox\n"
+        "with tempfile.TemporaryDirectory() as root:\n"
+        "    source = Path(root, 'source.ia')\n"
+        "    source.write_text('print \\\"ok\\\";')\n"
+        "    environment = linux_sandbox.environment_for(str(source), root)\n"
+        "    rules = json.loads(environment['IA_LINUX_SANDBOX_RULES'])\n"
+        "    handled = int(environment['IA_LINUX_SANDBOX_HANDLED'])\n"
+        "    linux_sandbox.apply(rules, handled)\n"
+        "    os._exit(0)\n"
+    )
+    environment = os.environ.copy()
+    package_root = str(Path(__file__).resolve().parent.parent)
+    existing_path = environment.get("PYTHONPATH")
+    environment["PYTHONPATH"] = package_root + (
+        os.pathsep + existing_path if existing_path else ""
     )
     try:
         result = subprocess.run(
             [sys.executable, "-c", probe],
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            env=environment,
             timeout=5,
             check=False,
         )
-    except (OSError, subprocess.TimeoutExpired):
+    except OSError:
         return False
-    return result.returncode == 0
+    except subprocess.TimeoutExpired as error:
+        raise SandboxSetupError("La sonde du backend Linux a expiré") from error
+    if result.returncode == 0:
+        return True
+    details = result.stderr.strip()
+    unavailable_messages = (
+        "Operation not permitted",
+        "Permission denied",
+        "Landlock indisponible",
+        "Architecture Linux non prise en charge",
+        "Fonctions Linux indisponibles",
+    )
+    if any(message in details for message in unavailable_messages):
+        return False
+    raise SandboxSetupError(f"Échec de la sonde du backend Linux : {details}")
 
 
 def environment_for(source_path: str, sandbox_root: str) -> dict[str, str]:
