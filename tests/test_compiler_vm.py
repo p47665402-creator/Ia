@@ -1,0 +1,207 @@
+import io
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+
+from ia import Interpreter, Lexer, Parser
+from ia.cli import main
+from ia.compiler import compile_program, disassemble
+from ia.errors import IaRuntimeError
+from ia.vm import VM
+
+
+def parse(source):
+    return Parser(Lexer(source).tokenize()).parse()
+
+
+def run_vm(source):
+    return VM().run(compile_program(parse(source)))
+
+
+class CompilerVMTests(unittest.TestCase):
+    def assert_same_as_interpreter(self, source):
+        statements = parse(source)
+        expected = Interpreter().interpret(statements)
+        actual = VM().run(compile_program(statements))
+        self.assertEqual(actual, expected)
+
+    def test_expressions_and_short_circuit(self):
+        self.assert_same_as_interpreter(
+            """
+            let x = 2;
+            let y = 3;
+            print x + y * 4;
+            print -x;
+            print not false;
+            print false and missing;
+            print true or missing;
+            print "a" + "b";
+            print [1] + [2];
+            """
+        )
+
+    def test_loops_break_continue_and_scopes(self):
+        self.assert_same_as_interpreter(
+            """
+            let total = 0;
+            for (let i = 0; i < 6; i = i + 1) {
+              if (i == 1) { continue; }
+              if (i == 4) { break; }
+              {
+                let current = i;
+                total = total + current;
+              }
+            }
+            let j = 0;
+            while (j < 3) {
+              j = j + 1;
+              if (j == 2) { continue; }
+              total = total + j;
+            }
+            print total;
+            {
+              let total = 100;
+              print total;
+            }
+            print total;
+            """
+        )
+
+    def test_functions_recursion_closures_and_anonymous_functions(self):
+        self.assert_same_as_interpreter(
+            """
+            fn fact(n) {
+              if (n <= 1) { return 1; }
+              return n * fact(n - 1);
+            }
+            fn outer(x) {
+              return fn(y) { return x + y; };
+            }
+            let add2 = outer(2);
+            let anonymous = fn(a) { return a * 2; };
+            print fact(6);
+            print add2(5);
+            print anonymous(4);
+            """
+        )
+
+    def test_dictionary_literals_and_indexing(self):
+        self.assert_same_as_interpreter(
+            """
+            let labels = {"a": 1, "b": 2};
+            labels["a"] = 5;
+            print labels;
+            print labels["b"];
+            print len(labels);
+            """
+        )
+
+    def test_function_values_are_formatted_like_the_interpreter(self):
+        self.assert_same_as_interpreter(
+            """
+            fn named() { return 1; }
+            print named;
+            print [named];
+            print (named,);
+            """
+        )
+
+    def test_arrays_tuples_indexing_and_builtins(self):
+        self.assert_same_as_interpreter(
+            """
+            let values = [1, 2, 3];
+            values[1] = 8;
+            push(values, 4);
+            print values;
+            print values[-1];
+            print (10, 20)[0];
+            print len(values);
+            print sum(values);
+            print min(values);
+            print max(values);
+            print range(1, 4);
+            print pop(values);
+            print values;
+            print int("4") + float("0.5");
+            print bool([]);
+            print type(values);
+            print sqrt(9);
+            """
+        )
+
+    def test_input(self):
+        statements = parse('let name = input("Nom : "); print name;')
+        prompts = io.StringIO()
+        output = VM(
+            input_stream=io.StringIO("Moussa\n"), prompt_stream=prompts
+        ).run(compile_program(statements))
+        self.assertEqual(output, ["Moussa"])
+        self.assertEqual(prompts.getvalue(), "Nom : ")
+
+    def test_cli_compile_and_vm(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory, "program.ia")
+            path.write_text(
+                "fn add(a, b) { return a + b; }\n"
+                "let values = [1, 2, 3];\n"
+                "print add(values[0], values[2]);\n",
+                encoding="utf-8",
+            )
+            compile_output = io.StringIO()
+            with redirect_stdout(compile_output):
+                compile_result = main(["--compile", str(path)])
+            self.assertEqual(compile_result, 0)
+            self.assertIn("FUNCTION <fn add>", compile_output.getvalue())
+            self.assertIn("HALT", compile_output.getvalue())
+            vm_output = io.StringIO()
+            with redirect_stdout(vm_output):
+                vm_result = main(["--vm", str(path)])
+            self.assertEqual(vm_result, 0)
+            self.assertEqual(vm_output.getvalue(), "4\n")
+
+    def test_cli_rejects_sandbox_with_vm_modes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory, "program.ia")
+            path.write_text("print 1;\n", encoding="utf-8")
+            errors = io.StringIO()
+            with redirect_stderr(errors):
+                result = main(["--vm", "--sandbox", str(path)])
+            self.assertEqual(result, 1)
+            self.assertIn("--sandbox", errors.getvalue())
+
+    def test_disassemble_contains_instruction_addresses(self):
+        program = compile_program(parse("print 1;"))
+        lines = disassemble(program)
+        self.assertTrue(lines[0].startswith("0000 ligne 1:"))
+        self.assertEqual(lines[-1].split()[-1], "HALT")
+
+    def test_unsupported_features_are_explicit(self):
+        sources = [
+            'let math = import "math";',
+            "class A { fn value() { return 1; } }",
+            "for (let value in [1]) { print value; }",
+            "let value: int = 1;",
+            "return 1;",
+            "break;",
+        ]
+        for source in sources:
+            with self.subTest(source=source):
+                with self.assertRaises(IaRuntimeError):
+                    run_vm(source)
+
+    def test_runtime_errors_are_ia_errors(self):
+        sources = [
+            "print 1 / 0;",
+            "print [1][4];",
+            "print missing;",
+            "fn identity(value) { return value; } print identity();",
+        ]
+        for source in sources:
+            with self.subTest(source=source):
+                with self.assertRaises(IaRuntimeError):
+                    run_vm(source)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -47,6 +47,7 @@ python -m ia examples/general.ia
 python -m ia examples/extended.ia
 python -m ia examples/module_demo.ia
 python -m ia examples/math_module.ia
+python -m ia --vm examples/vm.ia
 python -m ia examples/collections.ia
 python -m ia examples/iterators.ia
 python -m ia examples/for_in.ia

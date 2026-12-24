@@ -37,6 +37,12 @@ jobs:
         run: PYTHONPATH=src python3 -m ia --trace examples/general.ia
       - name: Run debugger example
         run: printf 'break 8\ncontinue\ninfo\nclear 8\ncontinue\n' | PYTHONPATH=src python3 -m ia --debug examples/debugger.ia
+      - name: Compile VM example
+        run: PYTHONPATH=src python3 -m ia --compile examples/vm.ia
+      - name: Run VM example
+        run: PYTHONPATH=src python3 -m ia --vm examples/vm.ia
+      - name: Run general language example with VM
+        run: PYTHONPATH=src python3 -m ia --vm examples/general.ia
       - name: Run sandbox example
         run: PYTHONPATH=src python3 -m ia --sandbox examples/sandbox.ia
       - name: Run general language example

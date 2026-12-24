@@ -5,12 +5,14 @@ from contextlib import ExitStack
 from pathlib import Path
 
 from .checker import TypeChecker
+from .compiler import compile_program, disassemble
 from .debugger import Debugger, DebuggerExit
-from .errors import IaError
+from .errors import IaError, IaRuntimeError
 from .interpreter import Interpreter
 from .lexer import Lexer
 from .linter import Linter
 from .parser import Parser
+from .vm import VM
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -38,6 +40,16 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Ouvre le débogueur interactif sur stderr",
     )
+    mode.add_argument(
+        "--compile",
+        action="store_true",
+        help="Compile le programme et affiche son bytecode",
+    )
+    mode.add_argument(
+        "--vm",
+        action="store_true",
+        help="Compile et exécute le programme avec la VM Ia",
+    )
     parser.add_argument(
         "--sandbox",
         action="store_true",
@@ -46,6 +58,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("source", help="Chemin du fichier .ia à exécuter")
     args = parser.parse_args(argv)
     try:
+        if args.sandbox and (args.compile or args.vm):
+            raise IaRuntimeError(
+                "--sandbox ne s’applique pas aux modes --compile ou --vm"
+            )
         source_path = Path(args.source)
         source = source_path.read_text(encoding="utf-8")
         tokens = Lexer(source).tokenize()
@@ -72,19 +88,26 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
             print("Aucune erreur de type détectée.")
             return 0
-        debugger = Debugger(source=source) if args.debug else None
-        with ExitStack() as stack:
-            base_dir = source_path.resolve().parent
-            root_dir = Path.cwd()
-            if args.sandbox:
-                root_dir = Path(stack.enter_context(tempfile.TemporaryDirectory()))
-                base_dir = root_dir
-            output = Interpreter(
-                base_dir=base_dir,
-                root_dir=root_dir,
-                trace_stream=sys.stderr if args.trace else None,
-                debugger=debugger,
-            ).interpret(statements)
+        if args.compile:
+            for line in disassemble(compile_program(statements)):
+                print(line)
+            return 0
+        if args.vm:
+            output = VM().run(compile_program(statements))
+        else:
+            debugger = Debugger(source=source) if args.debug else None
+            with ExitStack() as stack:
+                base_dir = source_path.resolve().parent
+                root_dir = Path.cwd()
+                if args.sandbox:
+                    root_dir = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+                    base_dir = root_dir
+                output = Interpreter(
+                    base_dir=base_dir,
+                    root_dir=root_dir,
+                    trace_stream=sys.stderr if args.trace else None,
+                    debugger=debugger,
+                ).interpret(statements)
     except DebuggerExit:
         return 0
     except (OSError, IaError) as error:
