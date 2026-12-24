@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import math as pymath
+import queue
 import sys
-from dataclasses import dataclass
+import threading
+from dataclasses import dataclass, fields, is_dataclass
 from pathlib import Path
 from typing import Any, Callable, TextIO
 
@@ -97,6 +99,10 @@ class ContinueSignal(Exception):
     pass
 
 
+class GeneratorClosed(Exception):
+    pass
+
+
 def is_truthy(value: Any) -> bool:
     if value is None or value is False:
         return False
@@ -136,6 +142,8 @@ def format_value(value: Any) -> str:
         if not value.values:
             return "set()"
         return "{" + ", ".join(format_repr(item) for item in value.values) + "}"
+    if isinstance(value, GeneratorValue):
+        return f"<generator {value.function.name}>"
     if isinstance(value, Function):
         return f"<fn {value.name}>"
     if isinstance(value, Builtin):
@@ -175,9 +183,26 @@ class Interpreter:
         self.export_stack: list[set[str]] = []
         self.globals = Environment()
         self.output: list[str] = []
+        self._local = threading.local()
         self.function_depth = 0
         self.loop_depth = 0
         self._install_builtins()
+
+    @property
+    def function_depth(self) -> int:
+        return getattr(self._local, "function_depth", 0)
+
+    @function_depth.setter
+    def function_depth(self, value: int) -> None:
+        self._local.function_depth = value
+
+    @property
+    def loop_depth(self) -> int:
+        return getattr(self._local, "loop_depth", 0)
+
+    @loop_depth.setter
+    def loop_depth(self, value: int) -> None:
+        self._local.loop_depth = value
 
     def interpret(self, statements: list[nodes.Statement]) -> list[str]:
         self.globals = Environment()
@@ -231,6 +256,8 @@ class Interpreter:
             "tuple": Builtin("tuple", self._builtin_tuple),
             "add": Builtin("add", self._builtin_add),
             "remove": Builtin("remove", self._builtin_remove),
+            "next": Builtin("next", self._builtin_next),
+            "close": Builtin("close", self._builtin_close),
             "str": Builtin("str", self._builtin_str),
             "int": Builtin("int", self._builtin_int),
             "float": Builtin("float", self._builtin_float),
@@ -330,6 +357,14 @@ class Interpreter:
             return
         if isinstance(statement, nodes.ThrowStatement):
             raise ThrowSignal(self._evaluate(statement.value, environment))
+        if isinstance(statement, nodes.YieldStatement):
+            value = (
+                self._evaluate(statement.value, environment)
+                if statement.value is not None
+                else None
+            )
+            self._yield(value, statement.line)
+            return
         if isinstance(statement, nodes.ReturnStatement):
             if self.function_depth == 0:
                 raise IaRuntimeError(
@@ -361,6 +396,12 @@ class Interpreter:
         block_environment = Environment(environment)
         for statement in block.statements:
             self._execute(statement, block_environment)
+
+    def _yield(self, value: Any, line: int) -> None:
+        generator = getattr(self._local, "generator", None)
+        if generator is None:
+            raise IaRuntimeError(f"'yield' hors d’un générateur (ligne {line})")
+        generator.yield_value(value)
 
     def _check_type(self, value: Any, type_name: str, line: int) -> None:
         if type_name == "int":
@@ -397,6 +438,11 @@ class Interpreter:
             if not isinstance(value, SetValue):
                 raise IaRuntimeError(
                     f"Type incompatible: attendu 'set', obtenu '{self._type_name(value)}' (ligne {line})"
+                )
+        elif type_name == "generator":
+            if not isinstance(value, GeneratorValue):
+                raise IaRuntimeError(
+                    f"Type incompatible: attendu 'generator', obtenu '{self._type_name(value)}' (ligne {line})"
                 )
         elif type_name == "dictionary":
             if not isinstance(value, dict):
@@ -445,6 +491,8 @@ class Interpreter:
             return "tuple"
         if isinstance(value, SetValue):
             return "set"
+        if isinstance(value, GeneratorValue):
+            return "generator"
         if isinstance(value, dict):
             return "dictionary"
         if isinstance(value, ClassValue):
@@ -503,6 +551,8 @@ class Interpreter:
             values = list(iterable.keys())
         elif isinstance(iterable, SetValue):
             values = list(iterable.values)
+        elif isinstance(iterable, GeneratorValue):
+            values = iterable
         elif isinstance(iterable, (list, tuple, str)):
             values = iterable
         else:
@@ -667,6 +717,8 @@ class Interpreter:
             values = list(iterable.keys())
         elif isinstance(iterable, SetValue):
             values = list(iterable.values)
+        elif isinstance(iterable, GeneratorValue):
+            values = iterable
         elif isinstance(iterable, (list, tuple, str)):
             values = iterable
         else:
@@ -737,6 +789,19 @@ class Interpreter:
         self._invoke_function(initializer, arguments, line, instance)
         return instance
 
+    def _contains_yield(self, node: Any) -> bool:
+        if isinstance(node, nodes.YieldStatement):
+            return True
+        if isinstance(node, (nodes.FunctionExpression, nodes.FunctionDeclaration)):
+            return False
+        if isinstance(node, (tuple, list)):
+            return any(self._contains_yield(item) for item in node)
+        if is_dataclass(node):
+            for field in fields(node):
+                if self._contains_yield(getattr(node, field.name)):
+                    return True
+        return False
+
     def _invoke_function(
         self,
         function: Function,
@@ -749,12 +814,15 @@ class Interpreter:
                 f"La fonction '{function.name}' attend {len(function.parameters)} "
                 f"argument(s), reçu {len(arguments)} (ligne {line})"
             )
+        for i, value in enumerate(arguments):
+            if i < len(function.parameter_types) and function.parameter_types[i] is not None:
+                self._check_type(value, function.parameter_types[i], line)
+        if self._contains_yield(function.body):
+            return GeneratorValue(self, function, arguments, instance, line)
         local = Environment(function.closure)
         if instance is not None:
             local.define("this", instance)
-        for i, (name, value) in enumerate(zip(function.parameters, arguments)):
-            if i < len(function.parameter_types) and function.parameter_types[i] is not None:
-                self._check_type(value, function.parameter_types[i], line)
+        for name, value in zip(function.parameters, arguments):
             local.define(name, value)
         previous_loop_depth = self.loop_depth
         self.loop_depth = 0
@@ -927,7 +995,14 @@ class Interpreter:
     def _equal(self, left: Any, right: Any) -> bool:
         if self._is_number(left) and self._is_number(right):
             return left == right
-        identity_types = (Function, Builtin, ClassValue, Instance, BoundMethod)
+        identity_types = (
+            Function,
+            Builtin,
+            ClassValue,
+            Instance,
+            BoundMethod,
+            GeneratorValue,
+        )
         if isinstance(left, identity_types) or isinstance(right, identity_types):
             return left is right
         if isinstance(left, SetValue) or isinstance(right, SetValue):
@@ -1244,6 +1319,8 @@ class Interpreter:
         return list(values)
 
     def _iterable_to_list(self, value: Any, name: str, line: int) -> list[Any]:
+        if isinstance(value, GeneratorValue):
+            return list(value)
         if isinstance(value, SetValue):
             return list(value.values)
         if isinstance(value, dict):
@@ -1287,6 +1364,24 @@ class Interpreter:
                 set_value.values.pop(index)
                 return None
         raise IaRuntimeError(f"Valeur absente du set (ligne {line})")
+
+    def _builtin_next(self, arguments: list[Any], line: int) -> Any:
+        self._arity("next", arguments, line, 1)
+        generator = arguments[0]
+        if not isinstance(generator, GeneratorValue):
+            raise IaRuntimeError(f"'next' attend un générateur (ligne {line})")
+        try:
+            return generator.next_value()
+        except StopIteration as error:
+            raise IaRuntimeError(f"Générateur épuisé (ligne {line})") from error
+
+    def _builtin_close(self, arguments: list[Any], line: int) -> None:
+        self._arity("close", arguments, line, 1)
+        generator = arguments[0]
+        if not isinstance(generator, GeneratorValue):
+            raise IaRuntimeError(f"'close' attend un générateur (ligne {line})")
+        generator.close()
+        return None
 
     def _builtin_str(self, arguments: list[Any], line: int) -> str:
         self._arity("str", arguments, line, 1)
@@ -1353,6 +1448,8 @@ class Interpreter:
             return "tuple"
         if isinstance(value, SetValue):
             return "set"
+        if isinstance(value, GeneratorValue):
+            return "generator"
         if isinstance(value, dict):
             return "dictionary"
         if isinstance(value, ClassValue):
@@ -1366,3 +1463,120 @@ class Interpreter:
         if isinstance(value, Builtin):
             return "builtin"
         return "unknown"
+
+
+class GeneratorValue:
+    def __init__(
+        self,
+        interpreter: Interpreter,
+        function: Function,
+        arguments: list[Any],
+        instance: Instance | None,
+        line: int,
+    ):
+        self.interpreter = interpreter
+        self.function = function
+        self.arguments = arguments
+        self.instance = instance
+        self.line = line
+        self.commands: queue.Queue | None = None
+        self.events: queue.Queue | None = None
+        self.thread: threading.Thread | None = None
+        self.finished = False
+
+    def __iter__(self) -> GeneratorValue:
+        return self
+
+    def __next__(self) -> Any:
+        return self.next_value()
+
+    def next_value(self) -> Any:
+        if self.finished:
+            raise StopIteration
+        if threading.current_thread() is self.thread:
+            raise IaRuntimeError("Itération recursive d’un générateur")
+        if self.thread is None:
+            self.commands = queue.Queue()
+            self.events = queue.Queue()
+            self.thread = threading.Thread(target=self._run, daemon=True)
+            self.thread.start()
+        else:
+            self.commands.put("next")
+        kind, payload = self.events.get()
+        if kind == "yield":
+            return payload
+        self.finished = True
+        self.thread.join()
+        if kind in {"return", "closed"}:
+            raise StopIteration
+        if kind == "error":
+            if isinstance(payload, BaseException):
+                raise payload
+            raise IaRuntimeError(str(payload))
+        raise IaRuntimeError(f"Échec du générateur (ligne {self.line})")
+
+    def yield_value(self, value: Any) -> None:
+        self.events.put(("yield", value))
+        command = self.commands.get()
+        if command == "close":
+            raise GeneratorClosed()
+        if command != "next":
+            raise IaRuntimeError("Commande de générateur inconnue")
+
+    def close(self) -> None:
+        if self.finished:
+            return
+        if threading.current_thread() is self.thread:
+            raise IaRuntimeError("Impossible de fermer un générateur en cours")
+        if self.thread is None:
+            self.finished = True
+            return
+        self.commands.put("close")
+        self.events.get()
+        self.finished = True
+        self.thread.join()
+
+    def _run(self) -> None:
+        self.interpreter._local.generator = self
+        try:
+            local = Environment(self.function.closure)
+            if self.instance is not None:
+                local.define("this", self.instance)
+            for name, value in zip(self.function.parameters, self.arguments):
+                local.define(name, value)
+            self.interpreter.function_depth += 1
+            try:
+                try:
+                    self.interpreter._execute_block(self.function.body, local)
+                except ReturnSignal as signal:
+                    if self.function.return_type is not None:
+                        self.interpreter._check_type(
+                            signal.value, self.function.return_type, self.line
+                        )
+                    self.events.put(("return", signal.value))
+                    return
+                if (
+                    self.function.return_type is not None
+                    and self.function.return_type != "none"
+                ):
+                    self.interpreter._check_type(
+                        None, self.function.return_type, self.line
+                    )
+                self.events.put(("return", None))
+            finally:
+                self.interpreter.function_depth -= 1
+        except GeneratorClosed:
+            self.events.put(("closed", None))
+        except ThrowSignal as signal:
+            self.events.put(
+                (
+                    "error",
+                    IaRuntimeError(
+                        f"Exception non capturée: {format_value(signal.value)}"
+                    ),
+                )
+            )
+        except Exception as error:
+            self.events.put(("error", error))
+        finally:
+            self.interpreter._local.generator = None

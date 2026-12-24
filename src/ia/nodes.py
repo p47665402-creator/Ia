@@ -220,6 +220,12 @@ class ReturnStatement(Statement):
 
 
 @dataclass(frozen=True)
+class YieldStatement(Statement):
+    value: Expression | None
+    line: int
+
+
+@dataclass(frozen=True)
 class BreakStatement(Statement):
     line: int
 

@@ -1,0 +1,21 @@
+fn numbers() {
+  print "Corps du generator";
+  for (let i in [1, 2, 3]) {
+    yield i * 2;
+  }
+}
+
+let generated = numbers();
+print "Generator cree";
+for (let value in generated) {
+  print value;
+}
+
+fn answer() {
+  yield 42;
+}
+
+let single = answer();
+print next(single);
+close(single);
+print type(single);

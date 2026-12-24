@@ -33,6 +33,8 @@ class Parser:
             return self._try(self._previous())
         if self._match("THROW"):
             return self._throw(self._previous())
+        if self._match("YIELD"):
+            return self._yield(self._previous())
         if self._match("RETURN"):
             return self._return(self._previous())
         if self._match("BREAK"):
@@ -222,6 +224,13 @@ class Parser:
         value = self._expression()
         self._consume("SEMICOLON", "';' attendu après 'throw'")
         return nodes.ThrowStatement(value, keyword.line)
+
+    def _yield(self, keyword: Token) -> nodes.YieldStatement:
+        if self._match("SEMICOLON"):
+            return nodes.YieldStatement(None, keyword.line)
+        value = self._expression()
+        self._consume("SEMICOLON", "';' attendu après 'yield'")
+        return nodes.YieldStatement(value, keyword.line)
 
     def _return(self, keyword: Token) -> nodes.ReturnStatement:
         if self._match("SEMICOLON"):
