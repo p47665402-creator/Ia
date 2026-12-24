@@ -43,6 +43,8 @@ PYTHONPATH=src python3 -m ia --vm examples/vm.ia
 
 L’exemple `sum.ia` demande deux entiers au clavier et affiche leur somme. L’exemple `module_demo.ia` illustre les imports, les exports et les fonctions mathématiques. Les exemples `collections.ia`, `iterators.ia` et `for_in.ia` illustrent les collections, les chaînes et l’itération. L’exemple `type_annotations.ia` illustre les annotations de types. L’exemple `sets_tuples.ia` illustre les tuples et les sets. L’exemple `generators.ia` illustre les generators paresseux avec `yield`. L’exemple `stdlib.ia` illustre les modules standard. L’exemple `math_module.ia` illustre les constantes et les fonctions du module `math`. L’exemple `advanced_classes.ia` illustre `super`, les interfaces et les classes abstraites. L’exemple `custom_exceptions.ia` illustre les exceptions personnalisées. L’exemple `dict_comprehension.ia` illustre les comprehensions de dictionnaires. L’exemple `sandbox.ia` illustre le mode restreint avec le module fichiers. L’exemple `debugger.ia` illustre l’exécution pas à pas avec le débogueur. L’exemple `vm.ia` illustre la compilation et l’exécution bytecode.
 
+Une mini-application console complète est disponible dans [apps/carnet](apps/carnet/README.md) : menu interactif, classes, modules et sauvegarde JSON.
+
 ### Vérification statique des types
 
 ```bash

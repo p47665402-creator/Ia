@@ -1,0 +1,66 @@
+let models = import "models.ia";
+let storage = import "storage.ia";
+
+let chemin = "apps/carnet/data.json";
+let etudiants = [];
+
+try {
+  etudiants = storage.charger(chemin);
+} catch (error) {
+  print "Impossible de charger les données : " + str(error);
+}
+
+let running = true;
+
+while (running) {
+  print "--- Carnet de notes ---";
+  print "1. Ajouter un étudiant";
+  print "2. Ajouter une note";
+  print "3. Afficher les moyennes";
+  print "4. Quitter";
+
+  let choice = input("Choix : ");
+
+  if (choice == "1") {
+    try {
+      let nom = input("Nom : ");
+      let note = int(input("Note sur 20 : "));
+      let etudiant = models.Etudiant(nom);
+      etudiant.ajouter(note);
+      push(etudiants, etudiant);
+      storage.sauvegarder(chemin, etudiants);
+      print "Étudiant ajouté.";
+    } catch (error) {
+      print "Opération invalide : " + str(error);
+    }
+  } else if (choice == "2") {
+    if (len(etudiants) == 0) {
+      print "Aucun étudiant.";
+    } else {
+      try {
+        for (let i in range(0, len(etudiants))) {
+          print str(i) + " - " + etudiants[i].nom;
+        }
+        let index = int(input("Index : "));
+        let note = int(input("Note sur 20 : "));
+        etudiants[index].ajouter(note);
+        storage.sauvegarder(chemin, etudiants);
+        print "Note ajoutée.";
+      } catch (error) {
+        print "Opération invalide : " + str(error);
+      }
+    }
+  } else if (choice == "3") {
+    if (len(etudiants) == 0) {
+      print "Aucun étudiant.";
+    } else {
+      for (let item in etudiants) {
+        print item.nom + " : " + str(item.moyenne());
+      }
+    }
+  } else if (choice == "4") {
+    running = false;
+  } else {
+    print "Choix invalide.";
+  }
+}

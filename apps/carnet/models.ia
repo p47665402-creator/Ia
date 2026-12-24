@@ -1,0 +1,32 @@
+export class Etudiant {
+  fn init(nom) {
+    this.nom = nom;
+    this.notes = [];
+  }
+
+  fn ajouter(note) {
+    if (note < 0 or note > 20) {
+      throw "Note entre 0 et 20";
+    }
+    push(this.notes, note);
+  }
+
+  fn moyenne() {
+    if (len(this.notes) == 0) {
+      return 0;
+    }
+    return sum(this.notes) / len(this.notes);
+  }
+
+  fn vers_dict() {
+    return {"nom": this.nom, "notes": this.notes};
+  }
+}
+
+export fn depuis_dict(data) {
+  let etudiant = Etudiant(data["nom"]);
+  for (let note in data["notes"]) {
+    etudiant.ajouter(note);
+  }
+  return etudiant;
+}
