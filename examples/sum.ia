@@ -1,0 +1,3 @@
+let a = int(input("Premier entier : "));
+let b = int(input("Deuxième entier : "));
+print a + b;

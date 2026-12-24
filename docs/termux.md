@@ -47,11 +47,20 @@ python -m ia examples/general.ia
 python -m ia examples/extended.ia
 ```
 
+## Programme interactif de somme
+
+```bash
+python -m ia examples/sum.ia
+```
+
+Saisissez deux entiers lorsque le programme les demande. Il affiche ensuite leur somme.
+
 ## Tests du langage généraliste
 
 ```bash
 python -m unittest discover -s tests -p 'test_general.py' -v
 python -m unittest discover -s tests -p 'test_extended.py' -v
+python -m unittest discover -s tests -p 'test_input.py' -v
 ```
 
 Les tests d’exécution native sont réservés à Linux x86-64.

@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any, Callable, TextIO
 
 from . import nodes
 from .errors import IaRuntimeError
@@ -133,7 +134,13 @@ def format_repr(value: Any) -> str:
 
 
 class Interpreter:
-    def __init__(self):
+    def __init__(
+        self,
+        input_stream: TextIO | None = None,
+        prompt_stream: TextIO | None = None,
+    ):
+        self.input_stream = sys.stdin if input_stream is None else input_stream
+        self.prompt_stream = sys.stdout if prompt_stream is None else prompt_stream
         self.globals = Environment()
         self.output: list[str] = []
         self.function_depth = 0
@@ -158,6 +165,7 @@ class Interpreter:
     def _install_builtins(self) -> None:
         builtins = {
             "len": Builtin("len", self._builtin_len),
+            "input": Builtin("input", self._builtin_input),
             "push": Builtin("push", self._builtin_push),
             "pop": Builtin("pop", self._builtin_pop),
             "range": Builtin("range", self._builtin_range),
@@ -686,6 +694,18 @@ class Interpreter:
         if isinstance(value, (str, list, dict)):
             return len(value)
         raise IaRuntimeError(f"'len' attend une chaîne, un tableau ou un dictionnaire (ligne {line})")
+
+    def _builtin_input(self, arguments: list[Any], line: int) -> str:
+        self._arity("input", arguments, line, 0, 1)
+        if arguments:
+            self.prompt_stream.write(format_value(arguments[0]))
+            self.prompt_stream.flush()
+        value = self.input_stream.readline()
+        if value == "":
+            raise IaRuntimeError(
+                f"Fin d’entrée standard atteinte (ligne {line})"
+            )
+        return value.rstrip("\r\n")
 
     def _builtin_push(self, arguments: list[Any], line: int) -> None:
         self._arity("push", arguments, line, 2)
