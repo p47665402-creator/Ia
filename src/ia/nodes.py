@@ -92,6 +92,7 @@ class LetStatement(Statement):
     name: str
     value: Expression
     line: int
+    type_annotation: str | None = None
 
 
 @dataclass(frozen=True)
@@ -124,6 +125,8 @@ class FunctionExpression(Expression):
     parameters: tuple[str, ...]
     body: BlockStatement
     line: int
+    parameter_types: tuple[str | None, ...] = ()
+    return_type: str | None = None
 
 
 @dataclass(frozen=True)
@@ -132,6 +135,8 @@ class FunctionDeclaration(Statement):
     parameters: tuple[str, ...]
     body: BlockStatement
     line: int
+    parameter_types: tuple[str | None, ...] = ()
+    return_type: str | None = None
 
 
 @dataclass(frozen=True)

@@ -27,13 +27,15 @@ PYTHONPATH=src python3 -m ia examples/module_demo.ia
 PYTHONPATH=src python3 -m ia examples/collections.ia
 PYTHONPATH=src python3 -m ia examples/iterators.ia
 PYTHONPATH=src python3 -m ia examples/for_in.ia
+PYTHONPATH=src python3 -m ia examples/type_annotations.ia
 ```
 
-L’exemple `sum.ia` demande deux entiers au clavier et affiche leur somme. L’exemple `module_demo.ia` illustre les imports, les exports et les fonctions mathématiques. Les exemples `collections.ia`, `iterators.ia` et `for_in.ia` illustrent les collections, les chaînes et l’itération.
+L’exemple `sum.ia` demande deux entiers au clavier et affiche leur somme. L’exemple `module_demo.ia` illustre les imports, les exports et les fonctions mathématiques. Les exemples `collections.ia`, `iterators.ia` et `for_in.ia` illustrent les collections, les chaînes et l’itération. L’exemple `type_annotations.ia` illustre les annotations de types.
 
 ### Fonctionnalités disponibles
 
 - variables, affectations, nombres, chaînes, booléens et `none` ;
+- annotations de types optionnelles pour les variables, paramètres et types de retour (`let x: int = 5;`, `fn foo(a: int): string`) ;
 - fonctions, paramètres, retour, récursion, closures et fonctions anonymes ;
 - classes, constructeurs `init`, méthodes, propriétés, `this` et héritage avec `extends` ;
 - modules avec `import` et `export`, imports relatifs limités à la racine du projet, cache et détection des cycles ;

@@ -51,14 +51,19 @@ class Parser:
 
     def _let(self, keyword: Token) -> nodes.LetStatement:
         name = self._consume("IDENT", "Nom de variable attendu")
+        type_annotation = None
+        if self._match("COLON"):
+            type_token = self._consume("IDENT", "Type attendu après ':'")
+            type_annotation = type_token.value
         self._consume("EQUAL", "'=' attendu après le nom")
         value = self._expression()
         self._consume("SEMICOLON", "';' attendu après la déclaration")
-        return nodes.LetStatement(name.value, value, keyword.line)
+        return nodes.LetStatement(name.value, value, keyword.line, type_annotation)
 
-    def _parameters(self) -> tuple[str, ...]:
+    def _parameters(self) -> tuple[tuple[str, ...], tuple[str | None, ...]]:
         self._consume("LPAREN", "'(' attendu avant les paramètres")
         parameters = []
+        parameter_types = []
         names = set()
         if not self._check("RPAREN"):
             while True:
@@ -69,20 +74,29 @@ class Parser:
                     )
                 names.add(parameter.value)
                 parameters.append(parameter.value)
+                param_type = None
+                if self._match("COLON"):
+                    type_token = self._consume("IDENT", "Type attendu après ':'")
+                    param_type = type_token.value
+                parameter_types.append(param_type)
                 if not self._match("COMMA"):
                     break
                 if self._check("RPAREN"):
                     break
         self._consume("RPAREN", "')' attendu après les paramètres")
-        return tuple(parameters)
+        return tuple(parameters), tuple(parameter_types)
 
     def _function(self, keyword: Token) -> nodes.FunctionDeclaration:
         name = self._consume("IDENT", "Nom de fonction attendu")
-        parameters = self._parameters()
+        parameters, parameter_types = self._parameters()
+        return_type = None
+        if self._match("COLON"):
+            type_token = self._consume("IDENT", "Type de retour attendu après ':'")
+            return_type = type_token.value
         brace = self._consume("LBRACE", "'{' attendu avant le corps de la fonction")
         body = self._block(brace)
         return nodes.FunctionDeclaration(
-            name.value, parameters, body, keyword.line
+            name.value, parameters, body, keyword.line, parameter_types, return_type
         )
 
     def _export(self, keyword: Token) -> nodes.ExportStatement:
@@ -95,10 +109,16 @@ class Parser:
         return nodes.ExportStatement(declaration, keyword.line)
 
     def _anonymous_function(self, keyword: Token) -> nodes.FunctionExpression:
-        parameters = self._parameters()
+        parameters, parameter_types = self._parameters()
+        return_type = None
+        if self._match("COLON"):
+            type_token = self._consume("IDENT", "Type de retour attendu après ':'")
+            return_type = type_token.value
         brace = self._consume("LBRACE", "'{' attendu avant le corps de la fonction")
         body = self._block(brace)
-        return nodes.FunctionExpression(parameters, body, keyword.line)
+        return nodes.FunctionExpression(
+            parameters, body, keyword.line, parameter_types, return_type
+        )
 
     def _class(self, keyword: Token) -> nodes.ClassDeclaration:
         name = self._consume("IDENT", "Nom de classe attendu")

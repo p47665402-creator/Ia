@@ -45,6 +45,8 @@ class Function:
     parameters: tuple[str, ...]
     body: nodes.BlockStatement
     closure: Environment
+    parameter_types: tuple[str | None, ...] = ()
+    return_type: str | None = None
 
 
 @dataclass
@@ -221,9 +223,10 @@ class Interpreter:
 
     def _execute(self, statement: nodes.Statement, environment: Environment) -> None:
         if isinstance(statement, nodes.LetStatement):
-            environment.define(
-                statement.name, self._evaluate(statement.value, environment)
-            )
+            value = self._evaluate(statement.value, environment)
+            if statement.type_annotation is not None:
+                self._check_type(value, statement.type_annotation, statement.line)
+            environment.define(statement.name, value)
             return
         if isinstance(statement, nodes.AssignStatement):
             value = self._evaluate(statement.value, environment)
@@ -247,6 +250,8 @@ class Interpreter:
                     statement.parameters,
                     statement.body,
                     environment,
+                    statement.parameter_types,
+                    statement.return_type,
                 ),
             )
             return
@@ -260,7 +265,12 @@ class Interpreter:
                     )
             methods = {
                 method.name: Function(
-                    method.name, method.parameters, method.body, environment
+                    method.name,
+                    method.parameters,
+                    method.body,
+                    environment,
+                    method.parameter_types,
+                    method.return_type,
                 )
                 for method in statement.methods
             }
@@ -329,6 +339,85 @@ class Interpreter:
         block_environment = Environment(environment)
         for statement in block.statements:
             self._execute(statement, block_environment)
+
+    def _check_type(self, value: Any, type_name: str, line: int) -> None:
+        if type_name == "int":
+            if not isinstance(value, int) or isinstance(value, bool):
+                raise IaRuntimeError(
+                    f"Type incompatible: attendu 'int', obtenu '{self._type_name(value)}' (ligne {line})"
+                )
+        elif type_name == "float":
+            if not isinstance(value, (int, float)) or isinstance(value, bool):
+                raise IaRuntimeError(
+                    f"Type incompatible: attendu 'float', obtenu '{self._type_name(value)}' (ligne {line})"
+                )
+        elif type_name == "string":
+            if not isinstance(value, str):
+                raise IaRuntimeError(
+                    f"Type incompatible: attendu 'string', obtenu '{self._type_name(value)}' (ligne {line})"
+                )
+        elif type_name == "bool":
+            if not isinstance(value, bool):
+                raise IaRuntimeError(
+                    f"Type incompatible: attendu 'bool', obtenu '{self._type_name(value)}' (ligne {line})"
+                )
+        elif type_name == "array":
+            if not isinstance(value, list):
+                raise IaRuntimeError(
+                    f"Type incompatible: attendu 'array', obtenu '{self._type_name(value)}' (ligne {line})"
+                )
+        elif type_name == "dictionary":
+            if not isinstance(value, dict):
+                raise IaRuntimeError(
+                    f"Type incompatible: attendu 'dictionary', obtenu '{self._type_name(value)}' (ligne {line})"
+                )
+        elif type_name == "none":
+            if value is not None:
+                raise IaRuntimeError(
+                    f"Type incompatible: attendu 'none', obtenu '{self._type_name(value)}' (ligne {line})"
+                )
+        elif type_name == "function":
+            if not isinstance(value, (Function, Builtin, BoundMethod)):
+                raise IaRuntimeError(
+                    f"Type incompatible: attendu 'function', obtenu '{self._type_name(value)}' (ligne {line})"
+                )
+        elif type_name == "class":
+            if not isinstance(value, ClassValue):
+                raise IaRuntimeError(
+                    f"Type incompatible: attendu 'class', obtenu '{self._type_name(value)}' (ligne {line})"
+                )
+        elif type_name == "object":
+            if not isinstance(value, Instance):
+                raise IaRuntimeError(
+                    f"Type incompatible: attendu 'object', obtenu '{self._type_name(value)}' (ligne {line})"
+                )
+        else:
+            raise IaRuntimeError(
+                f"Type inconnu '{type_name}' (ligne {line})"
+            )
+
+    def _type_name(self, value: Any) -> str:
+        if value is None:
+            return "none"
+        if isinstance(value, bool):
+            return "bool"
+        if isinstance(value, int):
+            return "int"
+        if isinstance(value, float):
+            return "float"
+        if isinstance(value, str):
+            return "string"
+        if isinstance(value, list):
+            return "array"
+        if isinstance(value, dict):
+            return "dictionary"
+        if isinstance(value, ClassValue):
+            return "class"
+        if isinstance(value, Instance):
+            return "object"
+        if isinstance(value, (Function, Builtin, BoundMethod)):
+            return "function"
+        return "unknown"
 
     def _execute_while(
         self, statement: nodes.WhileStatement, environment: Environment
@@ -450,7 +539,12 @@ class Interpreter:
             return result
         if isinstance(expression, nodes.FunctionExpression):
             return Function(
-                "<anonymous>", expression.parameters, expression.body, environment
+                "<anonymous>",
+                expression.parameters,
+                expression.body,
+                environment,
+                expression.parameter_types,
+                expression.return_type,
             )
         if isinstance(expression, nodes.UnaryExpression):
             return self._unary(expression, environment)
@@ -607,7 +701,9 @@ class Interpreter:
         local = Environment(function.closure)
         if instance is not None:
             local.define("this", instance)
-        for name, value in zip(function.parameters, arguments):
+        for i, (name, value) in enumerate(zip(function.parameters, arguments)):
+            if i < len(function.parameter_types) and function.parameter_types[i] is not None:
+                self._check_type(value, function.parameter_types[i], line)
             local.define(name, value)
         previous_loop_depth = self.loop_depth
         self.loop_depth = 0
@@ -616,7 +712,11 @@ class Interpreter:
             try:
                 self._execute_block(function.body, local)
             except ReturnSignal as signal:
+                if function.return_type is not None:
+                    self._check_type(signal.value, function.return_type, line)
                 return signal.value
+            if function.return_type is not None and function.return_type != "none":
+                self._check_type(None, function.return_type, line)
             return None
         finally:
             self.function_depth -= 1
