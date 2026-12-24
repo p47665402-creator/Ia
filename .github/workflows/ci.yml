@@ -35,6 +35,8 @@ jobs:
         run: PYTHONPATH=src python3 -m ia examples/extended.ia
       - name: Run module example
         run: PYTHONPATH=src python3 -m ia examples/module_demo.ia
+      - name: Run collections example
+        run: PYTHONPATH=src python3 -m ia examples/collections.ia
       - name: Run interactive sum example
         run: printf '12\n8\n' | PYTHONPATH=src python3 -m ia examples/sum.ia
       - name: Run native example

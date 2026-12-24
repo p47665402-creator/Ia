@@ -187,6 +187,17 @@ class Interpreter:
             "min": Builtin("min", self._builtin_min),
             "max": Builtin("max", self._builtin_max),
             "sqrt": Builtin("sqrt", self._builtin_sqrt),
+            "map": Builtin("map", self._builtin_map),
+            "filter": Builtin("filter", self._builtin_filter),
+            "reduce": Builtin("reduce", self._builtin_reduce),
+            "sort": Builtin("sort", self._builtin_sort),
+            "contains": Builtin("contains", self._builtin_contains),
+            "split": Builtin("split", self._builtin_split),
+            "join": Builtin("join", self._builtin_join),
+            "replace": Builtin("replace", self._builtin_replace),
+            "trim": Builtin("trim", self._builtin_trim),
+            "lower": Builtin("lower", self._builtin_lower),
+            "upper": Builtin("upper", self._builtin_upper),
             "push": Builtin("push", self._builtin_push),
             "pop": Builtin("pop", self._builtin_pop),
             "range": Builtin("range", self._builtin_range),
@@ -631,6 +642,19 @@ class Interpreter:
             return self._compare(left, right, operator, expression.line)
         raise IaRuntimeError(f"Opérateur inconnu '{operator}'")
 
+    def _invoke_callable(self, callee: Any, arguments: list[Any], line: int) -> Any:
+        if isinstance(callee, Builtin):
+            return callee.function(arguments, line)
+        if isinstance(callee, ClassValue):
+            return self._construct(callee, arguments, line)
+        if isinstance(callee, BoundMethod):
+            return self._invoke_function(
+                callee.function, arguments, line, callee.instance
+            )
+        if isinstance(callee, Function):
+            return self._invoke_function(callee, arguments, line)
+        raise IaRuntimeError(f"Appel non callable (ligne {line})")
+
     def _call(
         self, expression: nodes.CallExpression, environment: Environment
     ) -> Any:
@@ -639,17 +663,7 @@ class Interpreter:
             self._evaluate(argument, environment)
             for argument in expression.arguments
         ]
-        if isinstance(callee, Builtin):
-            return callee.function(arguments, expression.line)
-        if isinstance(callee, ClassValue):
-            return self._construct(callee, arguments, expression.line)
-        if isinstance(callee, BoundMethod):
-            return self._invoke_function(
-                callee.function, arguments, expression.line, callee.instance
-            )
-        if isinstance(callee, Function):
-            return self._invoke_function(callee, arguments, expression.line)
-        raise IaRuntimeError(f"Appel non callable (ligne {expression.line})")
+        return self._invoke_callable(callee, arguments, expression.line)
 
     def _index(self, object_value: Any, index: Any, line: int) -> Any:
         if isinstance(object_value, dict):
@@ -804,6 +818,123 @@ class Interpreter:
             raise IaRuntimeError(
                 f"Racine carrée impossible (ligne {line})"
             ) from error
+
+    def _require_callable(self, value: Any, line: int) -> None:
+        if not isinstance(value, (Builtin, ClassValue, BoundMethod, Function)):
+            raise IaRuntimeError(f"Fonction attendue (ligne {line})")
+
+    def _require_string(self, value: Any, name: str, line: int) -> None:
+        if not isinstance(value, str):
+            raise IaRuntimeError(f"'{name}' attend une chaîne (ligne {line})")
+
+    def _builtin_map(self, arguments: list[Any], line: int) -> list[Any]:
+        self._arity("map", arguments, line, 2)
+        function, values = arguments
+        self._require_callable(function, line)
+        if not isinstance(values, list):
+            raise IaRuntimeError(f"'map' attend un tableau (ligne {line})")
+        return [self._invoke_callable(function, [value], line) for value in values]
+
+    def _builtin_filter(self, arguments: list[Any], line: int) -> list[Any]:
+        self._arity("filter", arguments, line, 2)
+        function, values = arguments
+        self._require_callable(function, line)
+        if not isinstance(values, list):
+            raise IaRuntimeError(f"'filter' attend un tableau (ligne {line})")
+        result = []
+        for value in values:
+            if is_truthy(self._invoke_callable(function, [value], line)):
+                result.append(value)
+        return result
+
+    def _builtin_reduce(self, arguments: list[Any], line: int) -> Any:
+        self._arity("reduce", arguments, line, 2, 3)
+        function, values = arguments[0], arguments[1]
+        self._require_callable(function, line)
+        if not isinstance(values, list):
+            raise IaRuntimeError(f"'reduce' attend un tableau (ligne {line})")
+        if len(arguments) == 2:
+            if not values:
+                raise IaRuntimeError(
+                    f"'reduce' sur un tableau vide sans valeur initiale (ligne {line})"
+                )
+            accumulator = values[0]
+            items = values[1:]
+        else:
+            accumulator = arguments[2]
+            items = values
+        for value in items:
+            accumulator = self._invoke_callable(
+                function, [accumulator, value], line
+            )
+        return accumulator
+
+    def _builtin_sort(self, arguments: list[Any], line: int) -> list[Any]:
+        self._arity("sort", arguments, line, 1)
+        if not isinstance(arguments[0], list):
+            raise IaRuntimeError(f"'sort' attend un tableau (ligne {line})")
+        values = list(arguments[0])
+        if not values:
+            return values
+        if all(self._is_number(value) for value in values):
+            return sorted(values)
+        if all(isinstance(value, str) for value in values):
+            return sorted(values)
+        raise IaRuntimeError(
+            f"'sort' attend des nombres ou des chaînes homogènes (ligne {line})"
+        )
+
+    def _builtin_contains(self, arguments: list[Any], line: int) -> bool:
+        self._arity("contains", arguments, line, 2)
+        container, value = arguments
+        if not isinstance(container, (list, str, dict)):
+            raise IaRuntimeError(f"'contains' attend une collection (ligne {line})")
+        try:
+            return value in container
+        except TypeError as error:
+            raise IaRuntimeError(f"Valeur de recherche invalide (ligne {line})") from error
+
+    def _builtin_split(self, arguments: list[Any], line: int) -> list[str]:
+        self._arity("split", arguments, line, 2)
+        text, separator = arguments
+        self._require_string(text, "split", line)
+        self._require_string(separator, "split", line)
+        if separator == "":
+            raise IaRuntimeError(f"Le séparateur ne peut pas être vide (ligne {line})")
+        return text.split(separator)
+
+    def _builtin_join(self, arguments: list[Any], line: int) -> str:
+        self._arity("join", arguments, line, 2)
+        values, separator = arguments
+        if not isinstance(values, list):
+            raise IaRuntimeError(f"'join' attend un tableau (ligne {line})")
+        self._require_string(separator, "join", line)
+        return separator.join(format_value(value) for value in values)
+
+    def _builtin_replace(self, arguments: list[Any], line: int) -> str:
+        self._arity("replace", arguments, line, 3)
+        text, old, new = arguments
+        self._require_string(text, "replace", line)
+        self._require_string(old, "replace", line)
+        self._require_string(new, "replace", line)
+        if old == "":
+            raise IaRuntimeError(f"La chaîne recherchée ne peut pas être vide (ligne {line})")
+        return text.replace(old, new)
+
+    def _builtin_trim(self, arguments: list[Any], line: int) -> str:
+        self._arity("trim", arguments, line, 1)
+        self._require_string(arguments[0], "trim", line)
+        return arguments[0].strip()
+
+    def _builtin_lower(self, arguments: list[Any], line: int) -> str:
+        self._arity("lower", arguments, line, 1)
+        self._require_string(arguments[0], "lower", line)
+        return arguments[0].lower()
+
+    def _builtin_upper(self, arguments: list[Any], line: int) -> str:
+        self._arity("upper", arguments, line, 1)
+        self._require_string(arguments[0], "upper", line)
+        return arguments[0].upper()
 
     def _builtin_len(self, arguments: list[Any], line: int) -> int:
         self._arity("len", arguments, line, 1)
