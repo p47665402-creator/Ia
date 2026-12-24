@@ -34,6 +34,7 @@ output = VM().run(program)
 - opérations arithmétiques, comparaisons, `not`, `and` et `or` avec court-circuit ;
 - tableaux, tuples, dictionnaires, indexation et affectation indexée ;
 - `if`, `else`, `while`, `for`, `break` et `continue` ;
+- itération `for...in` sur tableaux, tuples, chaînes et clés de dictionnaires ;
 - fonctions nommées et anonymes, récursion, fermetures et `return` ;
 - appels de fonctions et builtin `len`, `input`, `str`, `int`, `float`, `bool`, `abs`, `sum`, `min`, `max`, `sqrt`, `range`, `push`, `pop` et `type`.
 
@@ -45,7 +46,6 @@ La VM signale une erreur au lieu de simuler ces constructions :
 - classes, interfaces, héritage, `super` et propriétés ;
 - exceptions, `try`, `catch`, `finally` et `throw` ;
 - generators et `yield` ;
-- boucles `for...in` ;
 - sets et compréhensions ;
 - annotations de types ;
 - autres expressions ou instructions non listées ci-dessus.
@@ -54,6 +54,6 @@ Cette limite est temporaire et sera levée progressivement. Le mode `--vm` ne do
 
 ## Bytecode
 
-Le compilateur produit des instructions comme `CONSTANT`, `GET_VAR`, `DEFINE_VAR`, `BUILD_LIST`, `CALL`, `JUMP_IF_FALSE`, `RETURN` et `HALT`. Les sauts sont corrigés après la compilation des branches et des boucles. Chaque frame de fonction possède sa pile d’opérandes et son environnement ; les fermetures conservent leur environnement lexical.
+Le compilateur produit des instructions comme `CONSTANT`, `GET_VAR`, `DEFINE_VAR`, `BUILD_LIST`, `ITER_BEGIN`, `ITER_NEXT`, `CALL`, `JUMP_IF_FALSE`, `RETURN` et `HALT`. Les sauts sont corrigés après la compilation des branches et des boucles. Chaque frame de fonction possède sa pile d’opérandes et son environnement ; les fermetures conservent leur environnement lexical.
 
 La VM n’ajoute aucune protection de sécurité supplémentaire. Elle ne fournit pas les modules fichiers, réseau ou système du langage généraliste. L’option `--sandbox` est refusée avec `--compile` et `--vm`.

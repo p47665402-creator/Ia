@@ -25,6 +25,26 @@ class _Frame:
     is_function: bool = False
 
 
+class _Iterator:
+    def __init__(self, iterable: Any, line: int):
+        if isinstance(iterable, dict):
+            self.values = list(iterable.keys())
+        elif isinstance(iterable, (list, tuple, str)):
+            self.values = iterable
+        else:
+            raise IaRuntimeError(
+                f"Itération impossible sur cette valeur (ligne {line})"
+            )
+        self.index = 0
+
+    def next_value(self) -> Any:
+        if self.index >= len(self.values):
+            raise StopIteration
+        value = self.values[self.index]
+        self.index += 1
+        return value
+
+
 class VM:
     def __init__(
         self,
@@ -87,6 +107,17 @@ class VM:
                         self._items(frame.stack, instruction.arg * 2), instruction.line
                     )
                 )
+            elif opcode == "ITER_BEGIN":
+                frame.stack.append(_Iterator(frame.stack.pop(), instruction.line))
+            elif opcode == "ITER_NEXT":
+                iterator = frame.stack[-1]
+                try:
+                    value = iterator.next_value()
+                except StopIteration:
+                    frame.stack.pop()
+                    frame.ip = instruction.arg
+                else:
+                    frame.stack.append(value)
             elif opcode == "INDEX":
                 index = frame.stack.pop()
                 object_value = frame.stack.pop()

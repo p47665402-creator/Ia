@@ -105,6 +105,9 @@ class Compiler:
         if isinstance(statement, nodes.ForStatement):
             self._for(statement)
             return
+        if isinstance(statement, nodes.ForInStatement):
+            self._for_in(statement)
+            return
         if isinstance(statement, nodes.ReturnStatement):
             self._return(statement)
             return
@@ -223,6 +226,36 @@ class Compiler:
         for jump in loop["breaks"]:
             self._patch(jump, leave_index)
 
+    def _for_in(self, statement: nodes.ForInStatement) -> None:
+        self._expression(statement.iterable)
+        self._emit("ITER_BEGIN", line=statement.line)
+        self._emit("ENTER_SCOPE", line=statement.line)
+        self.scope_depth += 1
+        start = len(self.instructions)
+        iterator_exit = self._emit("ITER_NEXT", line=statement.line)
+        if statement.declare:
+            self._emit("DEFINE_VAR", statement.name, statement.line)
+        else:
+            self._emit("SET_VAR", statement.name, statement.line)
+        loop = {
+            "scope_depth": self.scope_depth,
+            "breaks": [],
+            "continues": [],
+            "iterator": True,
+        }
+        self.loops.append(loop)
+        self._statement(statement.body)
+        self.loops.pop()
+        self._emit("JUMP", start, statement.line)
+        leave_index = len(self.instructions)
+        self._emit("LEAVE_SCOPE", line=statement.line)
+        self.scope_depth -= 1
+        self._patch(iterator_exit, leave_index)
+        for jump in loop["continues"]:
+            self._patch(jump, start)
+        for jump in loop["breaks"]:
+            self._patch(jump, leave_index)
+
     def _return(self, statement: nodes.ReturnStatement) -> None:
         if self.function_depth == 0:
             raise IaRuntimeError(f"'return' hors d’une fonction (ligne {statement.line})")
@@ -237,6 +270,8 @@ class Compiler:
             label = "break" if kind == "breaks" else "continue"
             raise IaRuntimeError(f"'{label}' hors d’une boucle (ligne {statement.line})")
         loop = self.loops[-1]
+        if kind == "breaks" and loop.get("iterator", False):
+            self._emit("POP", line=statement.line)
         for _ in range(self.scope_depth - loop["scope_depth"]):
             self._emit("LEAVE_SCOPE", line=statement.line)
         jump = self._emit("JUMP", line=statement.line)
