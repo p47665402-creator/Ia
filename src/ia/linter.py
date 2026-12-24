@@ -91,6 +91,23 @@ class Linter:
                     "UNUSED_IMPORT",
                     f"Import '{name}' déclaré mais jamais utilisé",
                 )
+        self._analyze_unused_functions(statements, exported)
+
+    def _analyze_unused_functions(
+        self, statements: list[nodes.Statement], exported: set[str]
+    ) -> None:
+        for function in _module_functions(statements):
+            if function.name in exported:
+                continue
+            excluded = {
+                id(node) for node, _ in _walk_with_parent(function.body)
+            }
+            if function.name not in _read_names(statements, excluded):
+                self._issue(
+                    function.line,
+                    "UNUSED_FUNCTION",
+                    f"Fonction '{function.name}' déclarée mais jamais utilisée",
+                )
 
     def _analyze_function(
         self,
@@ -127,9 +144,11 @@ class Linter:
 _NO_LITERAL_KEY = object()
 
 
-def _read_names(node: Any) -> set[str]:
+def _read_names(node: Any, excluded: set[int] | None = None) -> set[str]:
     reads: set[str] = set()
     for child, parent in _walk_with_parent(node):
+        if excluded is not None and id(child) in excluded:
+            continue
         if not isinstance(child, nodes.Variable):
             continue
         if isinstance(parent, nodes.AssignStatement) and parent.target is child:
@@ -156,6 +175,27 @@ def _literal_key(node: nodes.Expression) -> Any:
     except TypeError:
         return _NO_LITERAL_KEY
     return value
+
+
+def _module_functions(node: Any) -> Iterator[nodes.FunctionDeclaration]:
+    if isinstance(node, (tuple, list)):
+        for item in node:
+            yield from _module_functions(item)
+        return
+    if not is_dataclass(node):
+        return
+    if isinstance(node, nodes.FunctionDeclaration):
+        yield node
+        return
+    if isinstance(node, (nodes.FunctionExpression, nodes.ClassDeclaration)):
+        return
+    for field in fields(node):
+        child = getattr(node, field.name)
+        if isinstance(child, (tuple, list)):
+            for item in child:
+                yield from _module_functions(item)
+        elif is_dataclass(child):
+            yield from _module_functions(child)
 
 
 def _walk_with_parent(

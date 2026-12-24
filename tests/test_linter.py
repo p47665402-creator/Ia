@@ -9,9 +9,12 @@ from ia.cli import main
 from ia.linter import Linter
 
 
-def lint(source):
+def lint(source, include_unused_functions=False):
     statements = Parser(Lexer(source).tokenize()).parse()
-    return Linter().lint(statements)
+    issues = Linter().lint(statements)
+    if not include_unused_functions:
+        issues = [issue for issue in issues if issue.code != "UNUSED_FUNCTION"]
+    return issues
 
 
 class LinterTests(unittest.TestCase):
@@ -84,10 +87,45 @@ class LinterTests(unittest.TestCase):
         self.assertEqual(len(issues), 1)
         self.assertEqual(issues[0].code, "DUPLICATE_KEY")
 
+    def test_unused_function_is_reported(self):
+        issues = lint("fn helper() { return 1; }", include_unused_functions=True)
+        self.assertEqual(len(issues), 1)
+        self.assertEqual(issues[0].code, "UNUSED_FUNCTION")
+
+    def test_used_and_exported_functions_are_accepted(self):
+        source = """
+        fn helper() { return 1; }
+        export fn exported_helper() { return 2; }
+        print helper();
+        """
+        self.assertEqual(lint(source, include_unused_functions=True), [])
+
+    def test_recursive_unused_function_is_reported(self):
+        source = """
+        fn factorial(n) {
+          if (n == 0) { return 1; }
+          return n * factorial(n - 1);
+        }
+        """
+        issues = lint(source, include_unused_functions=True)
+        self.assertEqual(len(issues), 1)
+        self.assertEqual(issues[0].code, "UNUSED_FUNCTION")
+
+    def test_function_used_by_another_function_is_accepted(self):
+        source = """
+        fn helper() { return 1; }
+        fn caller() { return helper(); }
+        print caller();
+        """
+        self.assertEqual(lint(source, include_unused_functions=True), [])
+
+    def test_class_methods_are_not_reported_as_module_functions(self):
+        self.assertEqual(lint("class A { fn helper() { } }"), [])
+
     def test_cli_lint_accepts_clean_program(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory, "clean.ia")
-            path.write_text("fn f(x) { return x; }", encoding="utf-8")
+            path.write_text("fn f(x) { return x; } print f(1);", encoding="utf-8")
             output = io.StringIO()
             with redirect_stdout(output):
                 result = main(["--lint", str(path)])
