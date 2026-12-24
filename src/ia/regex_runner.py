@@ -19,6 +19,7 @@ MAX_REGEX_OUTPUT_LENGTH = 65536
 MAX_REGEX_SPLIT_ITEMS = 4096
 REGEX_TIMEOUT_SECONDS = 1.0
 _MAX_WORKER_ADDRESS_SPACE = 256 * 1024 * 1024
+_WORKER_CPU_SECONDS = 5
 
 
 class RegexExecutionError(Exception):
@@ -37,7 +38,7 @@ def _limit_worker_resources() -> None:
     if resource is None:
         return
     limits = (
-        ("RLIMIT_CPU", (1, 1)),
+        ("RLIMIT_CPU", (_WORKER_CPU_SECONDS, _WORKER_CPU_SECONDS)),
         (
             "RLIMIT_AS",
             (_MAX_WORKER_ADDRESS_SPACE, _MAX_WORKER_ADDRESS_SPACE),
@@ -140,7 +141,7 @@ def execute_regex(
         try:
             status, payload = receiver.recv()
         except (EOFError, ValueError) as error:
-            raise RegexExecutionError("Regex worker stopped unexpectedly") from error
+            raise RegexTimeoutError("Regex worker stopped unexpectedly") from error
         process.join()
         if status == "large":
             raise RegexResultTooLargeError(payload)
