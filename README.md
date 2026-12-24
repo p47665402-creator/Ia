@@ -170,11 +170,19 @@ Le validateur décode les instructions uniquement pour les vérifier. Il ne les 
 
 ```bash
 python3 -m pip install .
+ia --help
+ia-native --help
 ia examples/general.ia
 ia-native generate "Bonjour"
 ```
 
-L’installation ne nécessite aucune dépendance Python externe. Le mode `PYTHONPATH=src` reste disponible pour une utilisation directement depuis le dépôt.
+Pour construire une wheel sans dépendance runtime :
+
+```bash
+python3 -m pip wheel --no-deps . --wheel-dir dist
+```
+
+L’installation ne nécessite aucune dépendance Python externe. Le mode `PYTHONPATH=src` reste disponible pour une utilisation directement depuis le dépôt. La CI vérifie également l’installation de la wheel et les deux commandes dans un environnement virtuel isolé.
 
 ## Prérequis
 

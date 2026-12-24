@@ -3,9 +3,13 @@ import math
 import multiprocessing
 import os
 import platform
-import resource
 import tempfile
 from dataclasses import dataclass
+
+try:
+    import resource
+except ImportError:
+    resource = None
 
 from .errors import RunnerError
 from .isa import EXIT_GROUP_SYSCALL, EXIT_SYSCALL, MAX_OUTPUT_BYTES, WRITE_SYSCALL
@@ -73,6 +77,8 @@ def _child_entry(code: bytes, output_fd: int) -> None:
 
 
 def _limit_resources() -> None:
+    if resource is None:
+        raise RunnerError("Les limites de ressources natives sont indisponibles")
     resource.setrlimit(resource.RLIMIT_CPU, (1, 1))
     resource.setrlimit(resource.RLIMIT_FSIZE, (_MAX_OUTPUT_BYTES, _MAX_OUTPUT_BYTES))
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
