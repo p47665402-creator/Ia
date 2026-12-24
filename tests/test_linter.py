@@ -54,6 +54,36 @@ class LinterTests(unittest.TestCase):
     def test_top_level_variables_are_not_reported(self):
         self.assertEqual(lint("let x = 1;"), [])
 
+    def test_unused_import_is_reported(self):
+        issues = lint('let json = import "json";')
+        self.assertEqual(len(issues), 1)
+        self.assertEqual(issues[0].code, "UNUSED_IMPORT")
+
+    def test_used_and_exported_imports_are_accepted(self):
+        source = """
+        let json = import "json";
+        export let config = import "files";
+        print json.stringify({"a": 1});
+        """
+        self.assertEqual(lint(source), [])
+
+    def test_duplicate_dictionary_key_is_reported(self):
+        issues = lint('let d = {"a": 1, "a": 2};')
+        self.assertEqual(len(issues), 1)
+        self.assertEqual(issues[0].code, "DUPLICATE_KEY")
+
+    def test_distinct_and_dynamic_keys_are_accepted(self):
+        source = """
+        let key = "a";
+        let d = {"a": 1, "b": 2, key: 3, key: 4};
+        """
+        self.assertEqual(lint(source), [])
+
+    def test_equivalent_numeric_keys_are_reported(self):
+        issues = lint('let d = {1: "a", 1.0: "b"};')
+        self.assertEqual(len(issues), 1)
+        self.assertEqual(issues[0].code, "DUPLICATE_KEY")
+
     def test_cli_lint_accepts_clean_program(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory, "clean.ia")
