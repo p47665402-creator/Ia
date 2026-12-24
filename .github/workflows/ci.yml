@@ -114,6 +114,7 @@ jobs:
           with ZipFile(wheel) as archive:
               names = set(archive.namelist())
               assert "ia/regex_worker.py" in names
+              assert "ia/linux_sandbox.py" in names
               assert "ia_native/runner.py" in names
               entry_points_name = next(
                   name for name in names if name.endswith(".dist-info/entry_points.txt")

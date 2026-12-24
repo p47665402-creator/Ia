@@ -1,5 +1,6 @@
 import argparse
 import math
+import os
 import sys
 import tempfile
 from contextlib import ExitStack
@@ -55,7 +56,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--sandbox",
         action="store_true",
-        help="Confine les fichiers et les imports dans un répertoire temporaire",
+        help="Confine le projet ; namespaces et Landlock fail-closed sous Linux",
     )
     parser.add_argument(
         "--isolated",
@@ -75,6 +76,15 @@ def main(argv: list[str] | None = None) -> int:
     arguments = list(argv) if argv is not None else sys.argv[1:]
     args = parser.parse_args(argv)
     try:
+        if (
+            args.sandbox
+            and args.sandbox_child
+            and sys.platform.startswith("linux")
+            and os.environ.get("IA_LINUX_SANDBOX") != "1"
+        ):
+            raise IaRuntimeError(
+                "Le sandbox Linux doit être lancé par le parent"
+            )
         if not math.isfinite(args.timeout) or args.timeout <= 0:
             raise IaRuntimeError(
                 "Le délai d’exécution doit être strictement positif et fini"
@@ -99,11 +109,22 @@ def main(argv: list[str] | None = None) -> int:
                 *arguments,
                 "--sandbox-child",
             ]
-            return run_isolated(
-                command,
-                timeout=args.timeout,
-                max_output_bytes=args.max_output_bytes,
-            )
+            with ExitStack() as stack:
+                sandbox_options = {}
+                if args.sandbox and sys.platform.startswith("linux"):
+                    sandbox_options = {
+                        "linux_sandbox": True,
+                        "sandbox_root": stack.enter_context(
+                            tempfile.TemporaryDirectory()
+                        ),
+                        "source_path": str(Path(args.source).resolve()),
+                    }
+                return run_isolated(
+                    command,
+                    timeout=args.timeout,
+                    max_output_bytes=args.max_output_bytes,
+                    **sandbox_options,
+                )
         source_path = Path(args.source)
         source = source_path.read_text(encoding="utf-8")
         tokens = Lexer(source).tokenize()
@@ -144,7 +165,13 @@ def main(argv: list[str] | None = None) -> int:
                 base_dir = source_path.resolve().parent
                 root_dir = Path.cwd()
                 if args.sandbox:
-                    root_dir = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+                    sandbox_root = os.environ.get("IA_SANDBOX_ROOT")
+                    if sandbox_root is None:
+                        root_dir = Path(
+                            stack.enter_context(tempfile.TemporaryDirectory())
+                        )
+                    else:
+                        root_dir = Path(sandbox_root)
                     base_dir = root_dir
                 output = Interpreter(
                     base_dir=base_dir,
