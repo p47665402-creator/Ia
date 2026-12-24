@@ -36,6 +36,10 @@ KEYWORDS = {
     "not": "NOT",
 }
 
+MAX_SOURCE_CHARACTERS = 1_000_000
+MAX_TOKENS = 200_000
+
+
 SINGLE_CHAR_TOKENS = {
     "+": "PLUS",
     "-": "MINUS",
@@ -61,6 +65,8 @@ class Lexer:
         self.position = 0
         self.line = 1
         self.column = 1
+        if len(source) > MAX_SOURCE_CHARACTERS:
+            raise IaSyntaxError("Source trop volumineuse (ligne 1, colonne 1)")
 
     def tokenize(self) -> list[Token]:
         tokens = []
@@ -68,6 +74,8 @@ class Lexer:
             self._skip_ignored()
             if self._at_end():
                 break
+            if len(tokens) >= MAX_TOKENS:
+                raise IaSyntaxError("Trop de tokens dans la source")
             char = self._peek()
             if char.isdigit():
                 tokens.append(self._number())

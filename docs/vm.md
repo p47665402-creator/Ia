@@ -45,7 +45,7 @@ output = VM(base_dir=".", root_dir=".").run(program)
 
 Les builtin sont disponibles dans la VM, notamment `len`, `set`, `tuple`, `add`, `remove`, `contains`, `map`, `filter`, `reduce`, `sort`, `unique`, `next`, `close`, `input`, `str`, `int`, `float`, `bool`, `keys`, `values`, `range`, `push`, `pop`, `type`, `abs`, `sum`, `min`, `max` et `sqrt`. Les fonctions d’ordre supérieur appellent les fonctions VM, y compris les fermetures, les méthodes et les constructeurs.
 
-Les modules standard `json`, `files`, `regex`, `dates` et `math` sont également disponibles. Leur implémentation Python standard peut être réutilisée ; les modules et fonctions du projet restent exécutés par la VM.
+Les modules standard `json`, `files`, `regex`, `dates` et `math` sont également disponibles. Leur implémentation Python standard peut être réutilisée ; les modules et fonctions du projet restent exécutés par la VM. Les opérations regex sont bornées par un worker séparé avec timeout et limites de taille, détaillées dans [la documentation de sécurité](security.md).
 
 ## Bytecode
 
@@ -53,7 +53,7 @@ Le compilateur produit notamment les instructions `CONSTANT`, `GET_VAR`, `DEFINE
 
 ## Limites
 
-- La VM n’ajoute pas de protection de sécurité supplémentaire. L’option `--sandbox` est refusée avec `--compile` et `--vm`.
+- La VM n’ajoute pas de protection de sécurité supplémentaire par elle-même. L’option `--sandbox` est refusée avec `--compile` et `--vm` ; `--isolated` permet d’exécuter la VM dans un processus avec timeout et limites POSIX. Consultez [la documentation de sécurité](security.md).
 - Les modes `--trace` et `--debug` restent des modes de l’interpréteur et ne se combinent pas avec `--vm`.
 - Le module natif Ia Native est une chaîne de compilation distincte et ne fait pas partie de cette VM.
 - Le langage reste un socle généraliste en construction ; la VM ne fournit pas de réseau ni d’exécution système arbitraire.

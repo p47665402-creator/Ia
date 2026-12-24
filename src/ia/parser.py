@@ -3,10 +3,15 @@ from .errors import IaSyntaxError
 from .tokens import Token
 
 
+MAX_NESTING = 50
+
+
 class Parser:
     def __init__(self, tokens: list[Token]):
         self.tokens = tokens
         self.current = 0
+        self._expression_depth = 0
+        self._block_depth = 0
 
     def parse(self) -> list[nodes.Statement]:
         statements = []
@@ -310,11 +315,18 @@ class Parser:
         return nodes.PrintStatement(value, keyword.line)
 
     def _block(self, brace: Token) -> nodes.BlockStatement:
-        statements = []
-        while not self._check("RBRACE") and not self._check("EOF"):
-            statements.append(self._statement())
-        self._consume("RBRACE", "'}' attendu après le bloc")
-        return nodes.BlockStatement(tuple(statements), brace.line)
+        self._block_depth += 1
+        if self._block_depth > MAX_NESTING:
+            self._block_depth -= 1
+            raise self._error(brace, "Imbrication de blocs trop profonde")
+        try:
+            statements = []
+            while not self._check("RBRACE") and not self._check("EOF"):
+                statements.append(self._statement())
+            self._consume("RBRACE", "'}' attendu après le bloc")
+            return nodes.BlockStatement(tuple(statements), brace.line)
+        finally:
+            self._block_depth -= 1
 
     def _expression_statement(self) -> nodes.Statement:
         line = self._peek().line
@@ -344,7 +356,14 @@ class Parser:
         return nodes.ExpressionStatement(expression, line)
 
     def _expression(self) -> nodes.Expression:
-        return self._or()
+        self._expression_depth += 1
+        if self._expression_depth > MAX_NESTING:
+            self._expression_depth -= 1
+            raise self._error(self._peek(), "Imbrication d’expressions trop profonde")
+        try:
+            return self._or()
+        finally:
+            self._expression_depth -= 1
 
     def _or(self) -> nodes.Expression:
         expression = self._and()
