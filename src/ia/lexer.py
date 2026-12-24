@@ -38,6 +38,7 @@ KEYWORDS = {
 
 MAX_SOURCE_CHARACTERS = 1_000_000
 MAX_TOKENS = 200_000
+MAX_NUMBER_DIGITS = 4_300
 
 
 SINGLE_CHAR_TOKENS = {
@@ -77,7 +78,7 @@ class Lexer:
             if len(tokens) >= MAX_TOKENS:
                 raise IaSyntaxError("Trop de tokens dans la source")
             char = self._peek()
-            if char.isdigit():
+            if char.isdecimal():
                 tokens.append(self._number())
             elif char in {'"', "'"}:
                 tokens.append(self._string())
@@ -104,16 +105,28 @@ class Lexer:
         line = self.line
         column = self.column
         start = self.position
-        while self._peek().isdigit():
+        digit_count = 0
+        while self._peek().isdecimal():
             self._advance()
+            digit_count += 1
         is_float = False
-        if self._peek() == "." and self._peek_next().isdigit():
+        if self._peek() == "." and self._peek_next().isdecimal():
             is_float = True
             self._advance()
-            while self._peek().isdigit():
+            while self._peek().isdecimal():
                 self._advance()
+                digit_count += 1
+        if digit_count > MAX_NUMBER_DIGITS:
+            raise IaSyntaxError(
+                f"Nombre trop volumineux (ligne {line}, colonne {column})"
+            )
         text = self.source[start:self.position]
-        value = float(text) if is_float else int(text)
+        try:
+            value = float(text) if is_float else int(text)
+        except (ValueError, OverflowError) as error:
+            raise IaSyntaxError(
+                f"Nombre invalide (ligne {line}, colonne {column})"
+            ) from error
         return Token("NUMBER", value, line, column)
 
     def _string(self) -> Token:

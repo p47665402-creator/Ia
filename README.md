@@ -247,7 +247,7 @@ PYTHONPATH=src python3 -m unittest discover -s tests -v
 PYTHONPATH=src python3 -m compileall -q src
 ```
 
-Les tests d’exécution sont ignorés sur les plateformes autres que Linux x86-64. Ils vérifient aussi le rejet des instructions inconnues, des appels système interdits, des adresses invalides et des messages invalides. Consultez [la documentation performance et charge](docs/performance.md) pour les benchmarks, le profilage mémoire et les tests de charge.
+Les tests d’exécution sont ignorés sur les plateformes autres que Linux x86-64. Ils vérifient aussi le rejet des instructions inconnues, des appels système interdits, des adresses invalides et des messages invalides. Consultez [la documentation performance et charge](docs/performance.md) pour les benchmarks, le profilage mémoire et les tests de charge, et [le guide de fuzzing](docs/fuzzing.md) pour les tests bornés et déterministes.
 
 ## Open source
 
