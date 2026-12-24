@@ -1,4 +1,40 @@
-# Ia Native
+# Ia
+
+## Langage généraliste
+
+Ia est un prototype de langage généraliste avec une syntaxe proche du C. Il permet d’écrire des programmes avec des variables, des fonctions, des conditions, des boucles, des tableaux, des dictionnaires et des closures.
+
+```ia
+fn add(a, b) {
+  return a + b;
+}
+
+let values = [1, 2, 3];
+let total = 0;
+for (let i = 0; i < len(values); i = i + 1) {
+  total = total + values[i];
+}
+print add(total, 4);
+```
+
+Exécutez l’exemple complet :
+
+```bash
+PYTHONPATH=src python3 -m ia examples/general.ia
+```
+
+### Fonctionnalités disponibles
+
+- variables, affectations, nombres, chaînes, booléens et `none` ;
+- fonctions, paramètres, retour, récursion et closures ;
+- `if`, `else`, `while`, `for`, `break` et `continue` ;
+- tableaux, dictionnaires, indexation et affectation indexée ;
+- opérateurs arithmétiques, comparaisons, `and`, `or`, `not` et `!` ;
+- fonctions standard : `len`, `push`, `pop`, `range`, `str`, `int`, `float`, `bool`, `keys`, `values` et `type`.
+
+Le langage généraliste nécessite Python 3.10 ou supérieur et aucune dépendance externe. Il s’agit d’un socle généraliste en construction, pas encore d’un remplacement complet de C ou Python.
+
+## Ia Native
 
 Ia Native est un prototype complet d’exécution de code machine x86-64 produit directement par une IA, sans interpréteur ni compilateur. Le projet est limité à Linux x86-64 et à un sous-ensemble volontairement très restreint d’instructions et d’appels système.
 
@@ -78,7 +114,7 @@ Les tests d’exécution sont ignorés sur les plateformes autres que Linux x86-
 
 ## Open source
 
-Ia Native est publié sous **licence MIT**. Consultez [LICENSE](LICENSE) pour les conditions d’utilisation, de modification et de redistribution.
+Le projet est publié sous **licence MIT**. Consultez [LICENSE](LICENSE) pour les conditions d’utilisation, de modification et de redistribution.
 
 ## Contribuer
 
@@ -86,4 +122,4 @@ Vous pouvez utiliser le projet comme base de vos propres expériences et propose
 
 ## Limites
 
-Ce projet est une démonstration de chaîne native sûre, pas un langage généraliste prêt pour la production. Il ne fournit ni réseau, ni système de fichiers, ni exécution arbitraire. Ne contournez jamais la validation et n’élargissez la liste seccomp sans une nouvelle analyse de sécurité.
+Ia Native reste une démonstration de chaîne native sûre : il ne fournit ni réseau, ni système de fichiers, ni exécution arbitraire. Le langage généraliste Ia est un socle en construction et ne couvre pas encore toutes les fonctionnalités de C ou Python. Ne contournez jamais la validation native et n’élargissez sa liste seccomp sans une nouvelle analyse de sécurité.

@@ -1,0 +1,599 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Callable
+
+from . import nodes
+from .errors import IaRuntimeError
+
+
+class Environment:
+    def __init__(self, enclosing: Environment | None = None):
+        self.values: dict[str, Any] = {}
+        self.enclosing = enclosing
+
+    def define(self, name: str, value: Any) -> None:
+        self.values[name] = value
+
+    def get(self, name: str, line: int) -> Any:
+        if name in self.values:
+            return self.values[name]
+        if self.enclosing is not None:
+            return self.enclosing.get(name, line)
+        raise IaRuntimeError(f"Variable inconnue '{name}' (ligne {line})")
+
+    def assign(self, name: str, value: Any, line: int) -> None:
+        if name in self.values:
+            self.values[name] = value
+            return
+        if self.enclosing is not None:
+            self.enclosing.assign(name, value, line)
+            return
+        raise IaRuntimeError(
+            f"Impossible d’affecter la variable inconnue '{name}' (ligne {line})"
+        )
+
+
+@dataclass
+class Function:
+    name: str
+    parameters: tuple[str, ...]
+    body: nodes.BlockStatement
+    closure: Environment
+
+
+@dataclass
+class Builtin:
+    name: str
+    function: Callable[[list[Any], int], Any]
+
+
+class ReturnSignal(Exception):
+    def __init__(self, value: Any):
+        self.value = value
+
+
+class BreakSignal(Exception):
+    pass
+
+
+class ContinueSignal(Exception):
+    pass
+
+
+def is_truthy(value: Any) -> bool:
+    if value is None or value is False:
+        return False
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and value == 0:
+        return False
+    if isinstance(value, (str, list, dict)) and len(value) == 0:
+        return False
+    return True
+
+
+def format_value(value: Any) -> str:
+    if value is None:
+        return "none"
+    if value is True:
+        return "true"
+    if value is False:
+        return "false"
+    if isinstance(value, str):
+        return value
+    if isinstance(value, list):
+        return "[" + ", ".join(format_repr(item) for item in value) + "]"
+    if isinstance(value, dict):
+        return "{" + ", ".join(
+            f"{format_repr(key)}: {format_repr(item)}"
+            for key, item in value.items()
+        ) + "}"
+    if isinstance(value, Function):
+        return f"<fn {value.name}>"
+    if isinstance(value, Builtin):
+        return f"<builtin {value.name}>"
+    return str(value)
+
+
+def format_repr(value: Any) -> str:
+    if isinstance(value, str):
+        escaped = value.replace("\\", "\\\\").replace('"', '\\"')
+        escaped = escaped.replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
+        return f'"{escaped}"'
+    return format_value(value)
+
+
+class Interpreter:
+    def __init__(self):
+        self.globals = Environment()
+        self.output: list[str] = []
+        self.function_depth = 0
+        self.loop_depth = 0
+        self._install_builtins()
+
+    def interpret(self, statements: list[nodes.Statement]) -> list[str]:
+        self.globals = Environment()
+        self.output = []
+        self.function_depth = 0
+        self.loop_depth = 0
+        self._install_builtins()
+        for statement in statements:
+            self._execute(statement, self.globals)
+        return list(self.output)
+
+    def _install_builtins(self) -> None:
+        builtins = {
+            "len": Builtin("len", self._builtin_len),
+            "push": Builtin("push", self._builtin_push),
+            "pop": Builtin("pop", self._builtin_pop),
+            "range": Builtin("range", self._builtin_range),
+            "str": Builtin("str", self._builtin_str),
+            "int": Builtin("int", self._builtin_int),
+            "float": Builtin("float", self._builtin_float),
+            "bool": Builtin("bool", self._builtin_bool),
+            "keys": Builtin("keys", self._builtin_keys),
+            "values": Builtin("values", self._builtin_values),
+            "type": Builtin("type", self._builtin_type),
+        }
+        for name, builtin in builtins.items():
+            self.globals.define(name, builtin)
+
+    def _execute(self, statement: nodes.Statement, environment: Environment) -> None:
+        if isinstance(statement, nodes.LetStatement):
+            environment.define(
+                statement.name, self._evaluate(statement.value, environment)
+            )
+            return
+        if isinstance(statement, nodes.AssignStatement):
+            value = self._evaluate(statement.value, environment)
+            self._assign(statement.target, value, environment)
+            return
+        if isinstance(statement, nodes.ExpressionStatement):
+            self._evaluate(statement.expression, environment)
+            return
+        if isinstance(statement, nodes.PrintStatement):
+            value = self._evaluate(statement.value, environment)
+            self.output.append(format_value(value))
+            return
+        if isinstance(statement, nodes.BlockStatement):
+            self._execute_block(statement, environment)
+            return
+        if isinstance(statement, nodes.FunctionDeclaration):
+            environment.define(
+                statement.name,
+                Function(
+                    statement.name,
+                    statement.parameters,
+                    statement.body,
+                    environment,
+                ),
+            )
+            return
+        if isinstance(statement, nodes.IfStatement):
+            condition = self._evaluate(statement.condition, environment)
+            if is_truthy(condition):
+                self._execute(statement.then_branch, environment)
+            elif statement.else_branch is not None:
+                self._execute(statement.else_branch, environment)
+            return
+        if isinstance(statement, nodes.WhileStatement):
+            self._execute_while(statement, environment)
+            return
+        if isinstance(statement, nodes.ForStatement):
+            self._execute_for(statement, environment)
+            return
+        if isinstance(statement, nodes.ReturnStatement):
+            if self.function_depth == 0:
+                raise IaRuntimeError(
+                    f"'return' hors d’une fonction (ligne {statement.line})"
+                )
+            value = (
+                self._evaluate(statement.value, environment)
+                if statement.value is not None
+                else None
+            )
+            raise ReturnSignal(value)
+        if isinstance(statement, nodes.BreakStatement):
+            if self.loop_depth == 0:
+                raise IaRuntimeError(
+                    f"'break' hors d’une boucle (ligne {statement.line})"
+                )
+            raise BreakSignal()
+        if isinstance(statement, nodes.ContinueStatement):
+            if self.loop_depth == 0:
+                raise IaRuntimeError(
+                    f"'continue' hors d’une boucle (ligne {statement.line})"
+                )
+            raise ContinueSignal()
+        raise IaRuntimeError("Instruction inconnue")
+
+    def _execute_block(
+        self, block: nodes.BlockStatement, environment: Environment
+    ) -> None:
+        block_environment = Environment(environment)
+        for statement in block.statements:
+            self._execute(statement, block_environment)
+
+    def _execute_while(
+        self, statement: nodes.WhileStatement, environment: Environment
+    ) -> None:
+        self.loop_depth += 1
+        try:
+            while is_truthy(self._evaluate(statement.condition, environment)):
+                try:
+                    self._execute(statement.body, environment)
+                except ContinueSignal:
+                    continue
+                except BreakSignal:
+                    break
+        finally:
+            self.loop_depth -= 1
+
+    def _execute_for(
+        self, statement: nodes.ForStatement, environment: Environment
+    ) -> None:
+        loop_environment = Environment(environment)
+        if statement.initializer is not None:
+            self._execute(statement.initializer, loop_environment)
+        self.loop_depth += 1
+        try:
+            while is_truthy(
+                self._evaluate(statement.condition, loop_environment)
+            ):
+                try:
+                    self._execute(statement.body, loop_environment)
+                except ContinueSignal:
+                    pass
+                except BreakSignal:
+                    break
+                if statement.increment is not None:
+                    if isinstance(statement.increment, nodes.AssignStatement):
+                        self._execute(statement.increment, loop_environment)
+                    else:
+                        self._evaluate(statement.increment, loop_environment)
+        finally:
+            self.loop_depth -= 1
+
+    def _evaluate(self, expression: nodes.Expression, environment: Environment) -> Any:
+        if isinstance(expression, nodes.Literal):
+            return expression.value
+        if isinstance(expression, nodes.Variable):
+            return environment.get(expression.name, expression.line)
+        if isinstance(expression, nodes.ArrayLiteral):
+            return [self._evaluate(item, environment) for item in expression.items]
+        if isinstance(expression, nodes.DictionaryLiteral):
+            result = {}
+            for key_expression, value_expression in expression.entries:
+                key = self._evaluate(key_expression, environment)
+                value = self._evaluate(value_expression, environment)
+                try:
+                    result[key] = value
+                except TypeError as error:
+                    raise IaRuntimeError(
+                        f"Clé de dictionnaire non hachable (ligne {expression.line})"
+                    ) from error
+            return result
+        if isinstance(expression, nodes.UnaryExpression):
+            return self._unary(expression, environment)
+        if isinstance(expression, nodes.BinaryExpression):
+            return self._binary(expression, environment)
+        if isinstance(expression, nodes.CallExpression):
+            return self._call(expression, environment)
+        if isinstance(expression, nodes.IndexExpression):
+            return self._index(
+                self._evaluate(expression.object, environment),
+                self._evaluate(expression.index, environment),
+                expression.line,
+            )
+        raise IaRuntimeError("Expression inconnue")
+
+    def _unary(
+        self, expression: nodes.UnaryExpression, environment: Environment
+    ) -> Any:
+        value = self._evaluate(expression.operand, environment)
+        if expression.operator == "MINUS":
+            self._require_number(value, expression.line)
+            return -value
+        if expression.operator in {"NOT", "BANG"}:
+            return not is_truthy(value)
+        raise IaRuntimeError(f"Opérateur unaire inconnu '{expression.operator}'")
+
+    def _binary(
+        self, expression: nodes.BinaryExpression, environment: Environment
+    ) -> Any:
+        operator = expression.operator
+        if operator == "AND":
+            left = self._evaluate(expression.left, environment)
+            if not is_truthy(left):
+                return left
+            return self._evaluate(expression.right, environment)
+        if operator == "OR":
+            left = self._evaluate(expression.left, environment)
+            if is_truthy(left):
+                return left
+            return self._evaluate(expression.right, environment)
+
+        left = self._evaluate(expression.left, environment)
+        right = self._evaluate(expression.right, environment)
+        if operator == "EQUAL_EQUAL":
+            return self._equal(left, right)
+        if operator == "BANG_EQUAL":
+            return not self._equal(left, right)
+        if operator == "PLUS":
+            if self._is_number(left) and self._is_number(right):
+                return left + right
+            if isinstance(left, str) and isinstance(right, str):
+                return left + right
+            if isinstance(left, list) and isinstance(right, list):
+                return left + right
+            raise IaRuntimeError(f"Operande de '+' invalide (ligne {expression.line})")
+        if operator in {"MINUS", "STAR", "SLASH", "PERCENT"}:
+            self._require_number(left, expression.line)
+            self._require_number(right, expression.line)
+            if operator == "MINUS":
+                return left - right
+            if operator == "STAR":
+                return left * right
+            if right == 0:
+                raise IaRuntimeError(
+                    f"Division par zéro (ligne {expression.line})"
+                )
+            if operator == "SLASH":
+                return left / right
+            return left % right
+        if operator in {"LESS", "LESS_EQUAL", "GREATER", "GREATER_EQUAL"}:
+            return self._compare(left, right, operator, expression.line)
+        raise IaRuntimeError(f"Opérateur inconnu '{operator}'")
+
+    def _call(
+        self, expression: nodes.CallExpression, environment: Environment
+    ) -> Any:
+        callee = self._evaluate(expression.callee, environment)
+        arguments = [
+            self._evaluate(argument, environment)
+            for argument in expression.arguments
+        ]
+        if isinstance(callee, Builtin):
+            return callee.function(arguments, expression.line)
+        if not isinstance(callee, Function):
+            raise IaRuntimeError(f"Appel non callable (ligne {expression.line})")
+        if len(arguments) != len(callee.parameters):
+            raise IaRuntimeError(
+                f"La fonction '{callee.name}' attend {len(callee.parameters)} "
+                f"argument(s), reçu {len(arguments)} (ligne {expression.line})"
+            )
+        local = Environment(callee.closure)
+        for name, value in zip(callee.parameters, arguments):
+            local.define(name, value)
+        previous_loop_depth = self.loop_depth
+        self.loop_depth = 0
+        self.function_depth += 1
+        try:
+            try:
+                self._execute_block(callee.body, local)
+            except ReturnSignal as signal:
+                return signal.value
+            return None
+        finally:
+            self.function_depth -= 1
+            self.loop_depth = previous_loop_depth
+
+    def _index(self, object_value: Any, index: Any, line: int) -> Any:
+        if isinstance(object_value, dict):
+            try:
+                if index not in object_value:
+                    raise IaRuntimeError(
+                        f"Clé inconnue '{index}' (ligne {line})"
+                    )
+                return object_value[index]
+            except TypeError as error:
+                raise IaRuntimeError(
+                    f"Clé de dictionnaire non hachable (ligne {line})"
+                ) from error
+        if isinstance(object_value, (list, str)):
+            self._require_integer(index, line)
+            normalized = index if index >= 0 else len(object_value) + index
+            if normalized < 0 or normalized >= len(object_value):
+                raise IaRuntimeError(f"Index hors limites (ligne {line})")
+            return object_value[normalized]
+        raise IaRuntimeError(f"Indexation impossible (ligne {line})")
+
+    def _assign(
+        self, target: nodes.Expression, value: Any, environment: Environment
+    ) -> None:
+        if isinstance(target, nodes.Variable):
+            environment.assign(target.name, value, target.line)
+            return
+        if not isinstance(target, nodes.IndexExpression):
+            raise IaRuntimeError("Cible d’affectation invalide")
+        object_value = self._evaluate(target.object, environment)
+        index = self._evaluate(target.index, environment)
+        if isinstance(object_value, list):
+            self._require_integer(index, target.line)
+            normalized = index if index >= 0 else len(object_value) + index
+            if normalized < 0 or normalized >= len(object_value):
+                raise IaRuntimeError(
+                    f"Index hors limites (ligne {target.line})"
+                )
+            object_value[normalized] = value
+            return
+        if isinstance(object_value, dict):
+            try:
+                object_value[index] = value
+            except TypeError as error:
+                raise IaRuntimeError(
+                    f"Clé de dictionnaire non hachable (ligne {target.line})"
+                ) from error
+            return
+        raise IaRuntimeError(f"Affectation indexée impossible (ligne {target.line})")
+
+    @staticmethod
+    def _compare(left: Any, right: Any, operator: str, line: int) -> bool:
+        comparable_numbers = Interpreter._is_number(left) and Interpreter._is_number(right)
+        comparable_strings = isinstance(left, str) and isinstance(right, str)
+        if not comparable_numbers and not comparable_strings:
+            raise IaRuntimeError(f"Comparaison invalide (ligne {line})")
+        if operator == "LESS":
+            return left < right
+        if operator == "LESS_EQUAL":
+            return left <= right
+        if operator == "GREATER":
+            return left > right
+        return left >= right
+
+    @staticmethod
+    def _equal(left: Any, right: Any) -> bool:
+        if Interpreter._is_number(left) and Interpreter._is_number(right):
+            return left == right
+        if isinstance(left, (Function, Builtin)) or isinstance(right, (Function, Builtin)):
+            return left is right
+        if type(left) is not type(right):
+            return False
+        return left == right
+
+    @staticmethod
+    def _is_number(value: Any) -> bool:
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+    @staticmethod
+    def _require_number(value: Any, line: int) -> None:
+        if not Interpreter._is_number(value):
+            raise IaRuntimeError(f"Nombre attendu (ligne {line})")
+
+    @staticmethod
+    def _require_integer(value: Any, line: int) -> None:
+        if not isinstance(value, int) or isinstance(value, bool):
+            raise IaRuntimeError(f"Entier attendu pour un index (ligne {line})")
+
+    @staticmethod
+    def _arity(
+        name: str,
+        arguments: list[Any],
+        line: int,
+        minimum: int,
+        maximum: int | None = None,
+    ) -> None:
+        valid = len(arguments) >= minimum and (
+            maximum is None or len(arguments) <= maximum
+        )
+        if not valid:
+            if maximum is None or minimum == maximum:
+                expected = str(minimum)
+            else:
+                expected = f"{minimum} à {maximum}"
+            raise IaRuntimeError(
+                f"'{name}' attend {expected} argument(s), reçu {len(arguments)} "
+                f"(ligne {line})"
+            )
+
+    def _builtin_len(self, arguments: list[Any], line: int) -> int:
+        self._arity("len", arguments, line, 1)
+        value = arguments[0]
+        if isinstance(value, (str, list, dict)):
+            return len(value)
+        raise IaRuntimeError(f"'len' attend une chaîne, un tableau ou un dictionnaire (ligne {line})")
+
+    def _builtin_push(self, arguments: list[Any], line: int) -> None:
+        self._arity("push", arguments, line, 2)
+        if not isinstance(arguments[0], list):
+            raise IaRuntimeError(f"'push' attend un tableau en premier argument (ligne {line})")
+        arguments[0].append(arguments[1])
+        return None
+
+    def _builtin_pop(self, arguments: list[Any], line: int) -> Any:
+        self._arity("pop", arguments, line, 1)
+        if not isinstance(arguments[0], list):
+            raise IaRuntimeError(f"'pop' attend un tableau (ligne {line})")
+        if not arguments[0]:
+            raise IaRuntimeError(f"'pop' sur un tableau vide (ligne {line})")
+        return arguments[0].pop()
+
+    def _builtin_range(self, arguments: list[Any], line: int) -> list[int]:
+        self._arity("range", arguments, line, 1, 3)
+        for value in arguments:
+            self._require_integer(value, line)
+        if len(arguments) == 1:
+            start, stop, step = 0, arguments[0], 1
+        elif len(arguments) == 2:
+            start, stop = arguments
+            step = 1
+        else:
+            start, stop, step = arguments
+        if step == 0:
+            raise IaRuntimeError(f"Le pas de 'range' ne peut pas être zéro (ligne {line})")
+        values = range(start, stop, step)
+        try:
+            size = len(values)
+        except OverflowError as error:
+            raise IaRuntimeError(f"'range' est trop grand (ligne {line})") from error
+        if size > 100000:
+            raise IaRuntimeError(f"'range' est limité à 100000 éléments (ligne {line})")
+        return list(values)
+
+    def _builtin_str(self, arguments: list[Any], line: int) -> str:
+        self._arity("str", arguments, line, 1)
+        return format_value(arguments[0])
+
+    def _builtin_int(self, arguments: list[Any], line: int) -> int:
+        self._arity("int", arguments, line, 1)
+        value = arguments[0]
+        try:
+            if isinstance(value, bool):
+                return 1 if value else 0
+            if isinstance(value, (int, float)):
+                return int(value)
+            if isinstance(value, str):
+                return int(value.strip())
+        except (ValueError, OverflowError) as error:
+            raise IaRuntimeError(f"Conversion int impossible (ligne {line})") from error
+        raise IaRuntimeError(f"Conversion int impossible (ligne {line})")
+
+    def _builtin_float(self, arguments: list[Any], line: int) -> float:
+        self._arity("float", arguments, line, 1)
+        value = arguments[0]
+        try:
+            if isinstance(value, bool):
+                return 1.0 if value else 0.0
+            if isinstance(value, (int, float, str)):
+                return float(value)
+        except (ValueError, OverflowError) as error:
+            raise IaRuntimeError(f"Conversion float impossible (ligne {line})") from error
+        raise IaRuntimeError(f"Conversion float impossible (ligne {line})")
+
+    def _builtin_bool(self, arguments: list[Any], line: int) -> bool:
+        self._arity("bool", arguments, line, 1)
+        return is_truthy(arguments[0])
+
+    def _builtin_keys(self, arguments: list[Any], line: int) -> list[Any]:
+        self._arity("keys", arguments, line, 1)
+        if not isinstance(arguments[0], dict):
+            raise IaRuntimeError(f"'keys' attend un dictionnaire (ligne {line})")
+        return list(arguments[0].keys())
+
+    def _builtin_values(self, arguments: list[Any], line: int) -> list[Any]:
+        self._arity("values", arguments, line, 1)
+        if not isinstance(arguments[0], dict):
+            raise IaRuntimeError(f"'values' attend un dictionnaire (ligne {line})")
+        return list(arguments[0].values())
+
+    def _builtin_type(self, arguments: list[Any], line: int) -> str:
+        self._arity("type", arguments, line, 1)
+        value = arguments[0]
+        if value is None:
+            return "none"
+        if isinstance(value, bool):
+            return "bool"
+        if isinstance(value, int):
+            return "int"
+        if isinstance(value, float):
+            return "float"
+        if isinstance(value, str):
+            return "string"
+        if isinstance(value, list):
+            return "array"
+        if isinstance(value, dict):
+            return "dictionary"
+        if isinstance(value, Function):
+            return "function"
+        if isinstance(value, Builtin):
+            return "builtin"
+        return "unknown"
