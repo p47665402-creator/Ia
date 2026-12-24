@@ -26,9 +26,10 @@ PYTHONPATH=src python3 -m ia examples/sum.ia
 PYTHONPATH=src python3 -m ia examples/module_demo.ia
 PYTHONPATH=src python3 -m ia examples/collections.ia
 PYTHONPATH=src python3 -m ia examples/iterators.ia
+PYTHONPATH=src python3 -m ia examples/for_in.ia
 ```
 
-L’exemple `sum.ia` demande deux entiers au clavier et affiche leur somme. L’exemple `module_demo.ia` illustre les imports, les exports et les fonctions mathématiques. Les exemples `collections.ia` et `iterators.ia` illustrent les collections, les chaînes et l’itération.
+L’exemple `sum.ia` demande deux entiers au clavier et affiche leur somme. L’exemple `module_demo.ia` illustre les imports, les exports et les fonctions mathématiques. Les exemples `collections.ia`, `iterators.ia` et `for_in.ia` illustrent les collections, les chaînes et l’itération.
 
 ### Fonctionnalités disponibles
 
@@ -38,7 +39,7 @@ L’exemple `sum.ia` demande deux entiers au clavier et affiche leur somme. L’
 - modules avec `import` et `export`, imports relatifs limités à la racine du projet, cache et détection des cycles ;
 - exceptions avec `try`, `catch`, `finally` et `throw` ;
 - compréhensions de tableaux avec filtre optionnel ;
-- `if`, `else`, `while`, `for`, `break` et `continue` ;
+- `if`, `else`, `while`, `for`, `for...in`, `break` et `continue` ;
 - tableaux, dictionnaires, indexation et affectation indexée ;
 - opérateurs arithmétiques, comparaisons, `and`, `or`, `not` et `!` ;
 - collections : `map`, `filter`, `reduce`, `sort` et `contains` ;

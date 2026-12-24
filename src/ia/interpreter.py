@@ -290,6 +290,9 @@ class Interpreter:
         if isinstance(statement, nodes.ForStatement):
             self._execute_for(statement, environment)
             return
+        if isinstance(statement, nodes.ForInStatement):
+            self._execute_for_in(statement, environment)
+            return
         if isinstance(statement, nodes.TryStatement):
             self._execute_try(statement, environment)
             return
@@ -364,6 +367,35 @@ class Interpreter:
                         self._execute(statement.increment, loop_environment)
                     else:
                         self._evaluate(statement.increment, loop_environment)
+        finally:
+            self.loop_depth -= 1
+
+    def _execute_for_in(
+        self, statement: nodes.ForInStatement, environment: Environment
+    ) -> None:
+        iterable = self._evaluate(statement.iterable, environment)
+        if isinstance(iterable, dict):
+            values = list(iterable.keys())
+        elif isinstance(iterable, (list, str)):
+            values = iterable
+        else:
+            raise IaRuntimeError(
+                f"Itération impossible sur cette valeur (ligne {statement.line})"
+            )
+        loop_environment = Environment(environment)
+        self.loop_depth += 1
+        try:
+            for value in values:
+                if statement.declare:
+                    loop_environment.define(statement.name, value)
+                else:
+                    loop_environment.assign(statement.name, value, statement.line)
+                try:
+                    self._execute(statement.body, loop_environment)
+                except ContinueSignal:
+                    continue
+                except BreakSignal:
+                    break
         finally:
             self.loop_depth -= 1
 

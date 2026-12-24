@@ -173,6 +173,15 @@ class ForStatement(Statement):
 
 
 @dataclass(frozen=True)
+class ForInStatement(Statement):
+    name: str
+    iterable: Expression
+    body: Statement
+    declare: bool
+    line: int
+
+
+@dataclass(frozen=True)
 class TryStatement(Statement):
     body: Statement
     catch_name: str | None

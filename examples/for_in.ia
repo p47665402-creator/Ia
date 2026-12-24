@@ -1,0 +1,13 @@
+let total = 0;
+for (let x in [1, 2, 3, 4]) {
+  if (x % 2 == 0) {
+    continue;
+  }
+  total = total + x;
+}
+print total;
+
+for (let pair in zip([1, 2], ["a", "b"])) {
+  print pair[0];
+  print pair[1];
+}
