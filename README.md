@@ -38,6 +38,14 @@ PYTHONPATH=src python3 -m ia examples/dict_comprehension.ia
 
 L’exemple `sum.ia` demande deux entiers au clavier et affiche leur somme. L’exemple `module_demo.ia` illustre les imports, les exports et les fonctions mathématiques. Les exemples `collections.ia`, `iterators.ia` et `for_in.ia` illustrent les collections, les chaînes et l’itération. L’exemple `type_annotations.ia` illustre les annotations de types. L’exemple `sets_tuples.ia` illustre les tuples et les sets. L’exemple `generators.ia` illustre les generators paresseux avec `yield`. L’exemple `stdlib.ia` illustre les modules standard. L’exemple `advanced_classes.ia` illustre `super`, les interfaces et les classes abstraites. L’exemple `custom_exceptions.ia` illustre les exceptions personnalisées. L’exemple `dict_comprehension.ia` illustre les comprehensions de dictionnaires.
 
+### Vérification statique des types
+
+```bash
+PYTHONPATH=src python3 -m ia --check examples/type_annotations.ia
+```
+
+Le mode `--check` analyse les annotations, les arguments et retours de fonctions, ainsi que les opérations simples, sans exécuter le programme. Les valeurs dynamiques inconnues sont acceptées : il s’agit d’une vérification progressive, pas encore d’un type checker complet.
+
 ### Fonctionnalités disponibles
 
 - variables, affectations, nombres, chaînes, booléens et `none` ;
