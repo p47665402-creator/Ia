@@ -97,6 +97,7 @@ class Interpreter:
         self._budget_lock = threading.Lock()
         self._steps_remaining: int | None = None
         self._local = threading.local()
+        self._regex_cache_namespace = object()
         self.function_depth = 0
         self.loop_depth = 0
         self._install_builtins()
@@ -1721,7 +1722,8 @@ class Interpreter:
                 raise IaRuntimeError(f"Résultat regex trop volumineux (ligne {line})")
         try:
             return regex_runner.execute_regex(
-                operation, pattern, text, replacement
+                operation, pattern, text, replacement,
+                cache_namespace=self._regex_cache_namespace,
             )
         except regex_runner.RegexTimeoutError as error:
             raise IaRuntimeError(

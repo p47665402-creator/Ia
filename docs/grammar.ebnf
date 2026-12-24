@@ -1,0 +1,182 @@
+(* Grammaire EBNF de référence du langage Ia.
+   Les contraintes sémantiques sont listées après les productions. *)
+
+program = { statement } , EOF ;
+
+statement =
+    let_declaration
+  | function_declaration
+  | export_declaration
+  | abstract_class_declaration
+  | interface_declaration
+  | class_declaration
+  | if_statement
+  | while_statement
+  | for_statement
+  | try_statement
+  | throw_statement
+  | yield_statement
+  | return_statement
+  | break_statement
+  | continue_statement
+  | print_statement
+  | block
+  | expression_statement
+  ;
+
+let_declaration = "let" , identifier , [ ":" , type_name ] , "=" , expression , ";" ;
+function_declaration = "fn" , identifier , parameters , [ ":" , type_name ] , block ;
+export_declaration =
+    "export" ,
+    ( let_declaration
+    | function_declaration
+    | class_declaration
+    | abstract_class_declaration
+    | interface_declaration
+    ) ;
+
+parameters = "(" , [ parameter , { "," , parameter } , [ "," ] ] , ")" ;
+parameter = identifier , [ ":" , type_name ] ;
+type_name = identifier | "none" ;
+anonymous_function = "fn" , parameters , [ ":" , type_name ] , block ;
+
+abstract_class_declaration = "abstract" , class_declaration ;
+class_declaration =
+    "class" , identifier , [ class_heritage ] , "{" , { class_method } , "}" ;
+class_heritage =
+    { "extends" , expression
+    | "implements" , expression , { "," , expression }
+    } ;
+class_method =
+    "fn" , identifier , parameters , [ ":" , type_name ] ,
+    ( block | ";" ) ;
+
+interface_declaration =
+    "interface" , identifier , "{" , { method_signature } , "}" ;
+method_signature =
+    "fn" , identifier , parameters , [ ":" , type_name ] , ";" ;
+
+if_statement = "if" , "(" , expression , ")" , statement , [ "else" , statement ] ;
+while_statement = "while" , "(" , expression , ")" , statement ;
+
+for_statement = for_classic | for_in ;
+for_classic =
+    "for" , "(" ,
+    ( for_initializer , condition_clause
+    | ";" , condition_clause
+    ) ,
+    ")" , statement ;
+for_initializer = let_declaration | expression_statement ;
+condition_clause = [ expression ] , ";" , [ expression_or_assignment ] ;
+for_in =
+    "for" , "(" , [ "let" ] , identifier , "in" , expression , ")" , statement ;
+
+try_statement =
+    "try" , statement , [ catch_clause ] , [ finally_clause ] ;
+catch_clause =
+    "catch" , [ "(" , identifier , ")" ] , statement ;
+finally_clause = "finally" , statement ;
+throw_statement = "throw" , expression , ";" ;
+yield_statement = "yield" , [ expression ] , ";" ;
+return_statement = "return" , [ expression ] , ";" ;
+break_statement = "break" , ";" ;
+continue_statement = "continue" , ";" ;
+print_statement = "print" , expression , ";" ;
+block = "{" , { statement } , "}" ;
+expression_statement = expression_or_assignment , ";" ;
+expression_or_assignment = expression , [ "=" , expression ] ;
+
+expression = or_expression ;
+or_expression = and_expression , { "or" , and_expression } ;
+and_expression = equality_expression , { "and" , equality_expression } ;
+equality_expression =
+    comparison_expression , { ( "==" | "!=" ) , comparison_expression } ;
+comparison_expression =
+    term_expression , { ( "<" | "<=" | ">" | ">=" ) , term_expression } ;
+term_expression = factor_expression , { ( "+" | "-" ) , factor_expression } ;
+factor_expression =
+    unary_expression , { ( "*" | "/" | "%" ) , unary_expression } ;
+unary_expression =
+    ( "-" | "not" | "!" ) , unary_expression
+  | call_expression ;
+call_expression =
+    primary_expression ,
+    { ( "(" , [ arguments ] , ")"
+      | "[" , expression , "]"
+      | "." , identifier
+      )
+    } ;
+arguments = expression , { "," , expression } , [ "," ] ;
+
+primary_expression =
+    number
+  | string
+  | "true"
+  | "false"
+  | "none"
+  | "super"
+  | "this"
+  | identifier
+  | "import" , string
+  | anonymous_function
+  | grouped_or_tuple_expression
+  | array_literal
+  | brace_literal
+  ;
+
+grouped_or_tuple_expression =
+    "(" , ")"
+  | "(" , expression , ")"
+  | "(" , expression , "," ,
+    [ expression , { "," , expression } , [ "," ] ]
+    , ")" ;
+
+array_literal =
+    "[" , "]"
+  | "[" , expression ,
+    ( array_comprehension | array_tail )
+    , "]"
+  | "[" , expression , "]" ;
+array_comprehension =
+    "for" , identifier , "in" , expression , [ "if" , expression ] ;
+array_tail =
+    [ "," , [ expression , { "," , expression } , [ "," ] ] ] ;
+
+brace_literal =
+    "{" , "}"
+  | "{" , expression , brace_tail , "}" ;
+brace_tail =
+    ":" , expression , dictionary_tail
+  | set_tail ;
+dictionary_tail =
+    dictionary_comprehension
+  | [ "," , [ expression , ":" , expression ,
+      { "," , expression , ":" , expression } , [ "," ]
+      ] ]
+  ;
+dictionary_comprehension =
+    "for" , identifier , "in" , expression , [ "if" , expression ] ;
+set_tail =
+    [ "," , [ expression , { "," , expression } , [ "," ] ] ] ;
+
+(* Lexical rules *)
+identifier = ( letter | "_" ) , { letter | digit | "_" } ;
+number = digit , { digit } , [ "." , digit , { digit } ] ;
+string =
+    ( '"' , { string_character | escape } , '"' )
+  | ( "'" , { string_character | escape } , "'" ) ;
+string_character = any character except quote, backslash, or newline ;
+escape = "\\" , ( "n" | "r" | "t" | "\\" | '"' | "'" ) ;
+comment = ( "#" | "//" ) , { any character except newline } ;
+
+(* Semantic constraints
+   - The left side of '=' must be a variable, an index, or a property.
+   - 'try' requires at least one 'catch' or 'finally'.
+   - 'catch' without a name binds the error to 'error'.
+   - 'for' without a condition uses true; an empty increment is allowed.
+   - 'extends' declares at most one superclass.
+   - Method signatures ending in ';' are reserved for abstract classes and interfaces.
+   - Empty braces denote an empty dictionary; parentheses without a comma are grouping.
+   - Trailing commas are accepted in parameter, argument, tuple, array, and dictionary lists.
+   - Expressions and blocks have a maximum nesting depth of 50.
+   - Source and token limits are implemented by the lexer. *)

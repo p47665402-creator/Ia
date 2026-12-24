@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import copy
 import json
 import math
 import multiprocessing
 import re
 import subprocess
 import sys
+import threading
+from collections import OrderedDict
 from typing import Any
 
 try:
@@ -20,6 +23,10 @@ MAX_REGEX_REPLACEMENT_LENGTH = 1024
 MAX_REGEX_OUTPUT_LENGTH = 65536
 MAX_REGEX_SPLIT_ITEMS = 4096
 REGEX_TIMEOUT_SECONDS = 1.0
+REGEX_CACHE_MAX_ENTRIES = 64
+_REGEX_CACHE = OrderedDict()
+_REGEX_CACHE_LOCK = threading.Lock()
+_REGEX_CACHE_MISS = object()
 _MAX_WORKER_ADDRESS_SPACE = 256 * 1024 * 1024
 _WORKER_CPU_SECONDS = 5
 
@@ -190,7 +197,7 @@ def _execute_with_subprocess(
             process.communicate()
 
 
-def execute_regex(
+def _execute_regex_uncached(
     operation: str,
     pattern: str,
     text: str,
@@ -237,3 +244,52 @@ def execute_regex(
         if process.pid is not None and process.is_alive():
             process.kill()
             process.join()
+
+
+def _cached_result(key: tuple) -> Any:
+    with _REGEX_CACHE_LOCK:
+        if key not in _REGEX_CACHE:
+            return _REGEX_CACHE_MISS
+        _REGEX_CACHE.move_to_end(key)
+        return copy.deepcopy(_REGEX_CACHE[key])
+
+
+def _store_cached_result(key: tuple, result: Any) -> None:
+    with _REGEX_CACHE_LOCK:
+        _REGEX_CACHE[key] = copy.deepcopy(result)
+        _REGEX_CACHE.move_to_end(key)
+        while len(_REGEX_CACHE) > REGEX_CACHE_MAX_ENTRIES:
+            _REGEX_CACHE.popitem(last=False)
+
+
+def execute_regex(
+    operation: str,
+    pattern: str,
+    text: str,
+    replacement: str | None = None,
+    timeout: float = REGEX_TIMEOUT_SECONDS,
+    cache_namespace: object | None = None,
+) -> Any:
+    if not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError("Regex timeout must be positive and finite")
+    if (
+        not isinstance(operation, str)
+        or not isinstance(pattern, str)
+        or not isinstance(text, str)
+        or (replacement is not None and not isinstance(replacement, str))
+        or len(pattern) > MAX_REGEX_PATTERN_LENGTH
+        or len(text) > MAX_REGEX_TEXT_LENGTH
+        or (replacement is not None and len(replacement) > MAX_REGEX_REPLACEMENT_LENGTH)
+    ):
+        return _execute_regex_uncached(operation, pattern, text, replacement, timeout)
+    try:
+        key = (cache_namespace, operation, pattern, text, replacement)
+        hash(key)
+    except TypeError:
+        return _execute_regex_uncached(operation, pattern, text, replacement, timeout)
+    cached = _cached_result(key)
+    if cached is not _REGEX_CACHE_MISS:
+        return cached
+    result = _execute_regex_uncached(operation, pattern, text, replacement, timeout)
+    _store_cached_result(key, result)
+    return result

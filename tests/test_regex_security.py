@@ -82,6 +82,23 @@ class RegexSecurityTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     regex_runner.execute_regex("match", "a", "a", timeout=timeout)
 
+    def test_repeated_results_are_cached_and_copied(self):
+        key = (None, "split", "^cache$", "cache", None)
+        with regex_runner._REGEX_CACHE_LOCK:
+            regex_runner._REGEX_CACHE.pop(key, None)
+        try:
+            with mock.patch.object(
+                regex_runner, "_execute_regex_uncached", return_value=["a", "b"]
+            ) as execute:
+                first = regex_runner.execute_regex("split", "^cache$", "cache")
+                first.append("changed")
+                second = regex_runner.execute_regex("split", "^cache$", "cache")
+            self.assertEqual(second, ["a", "b"])
+            self.assertEqual(execute.call_count, 1)
+        finally:
+            with regex_runner._REGEX_CACHE_LOCK:
+                regex_runner._REGEX_CACHE.pop(key, None)
+
     def test_spawn_fallback_without_main_file(self):
         with mock.patch.object(
             regex_runner.multiprocessing,
