@@ -24,9 +24,10 @@ PYTHONPATH=src python3 -m ia examples/general.ia
 PYTHONPATH=src python3 -m ia examples/extended.ia
 PYTHONPATH=src python3 -m ia examples/sum.ia
 PYTHONPATH=src python3 -m ia examples/module_demo.ia
+PYTHONPATH=src python3 -m ia examples/collections.ia
 ```
 
-L’exemple `sum.ia` demande deux entiers au clavier et affiche leur somme. L’exemple `module_demo.ia` illustre les imports, les exports et les fonctions mathématiques.
+L’exemple `sum.ia` demande deux entiers au clavier et affiche leur somme. L’exemple `module_demo.ia` illustre les imports, les exports et les fonctions mathématiques. L’exemple `collections.ia` illustre les collections et les chaînes.
 
 ### Fonctionnalités disponibles
 
@@ -39,6 +40,8 @@ L’exemple `sum.ia` demande deux entiers au clavier et affiche leur somme. L’
 - `if`, `else`, `while`, `for`, `break` et `continue` ;
 - tableaux, dictionnaires, indexation et affectation indexée ;
 - opérateurs arithmétiques, comparaisons, `and`, `or`, `not` et `!` ;
+- collections : `map`, `filter`, `reduce`, `sort` et `contains` ;
+- chaînes : `split`, `join`, `replace`, `trim`, `lower` et `upper` ;
 - fonctions standard : `input`, `len`, `push`, `pop`, `range`, `str`, `int`, `float`, `bool`, `keys`, `values`, `type`, `abs`, `sum`, `min`, `max` et `sqrt`.
 
 Le langage généraliste nécessite Python 3.10 ou supérieur et aucune dépendance externe. Il s’agit d’un socle généraliste en construction, pas encore d’un remplacement complet de C ou Python.
