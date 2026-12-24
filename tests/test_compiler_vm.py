@@ -68,6 +68,42 @@ class CompilerVMTests(unittest.TestCase):
             """
         )
 
+    def test_set_literals_operations_and_iteration(self):
+        self.assert_same_as_interpreter(
+            """
+            let values = {1, 2, 2, 3};
+            print values;
+            print len(values);
+            print contains(values, 2);
+            add(values, 2);
+            add(values, 4);
+            remove(values, 1);
+            print values;
+            print {1, 2} == {2, 1};
+            let copy = set(values);
+            print copy == values;
+            print set([1, 1, 2]);
+            print set();
+            print bool(set());
+            print type(values);
+            let total = 0;
+            for (let value in values) { total = total + value; }
+            print total;
+            """
+        )
+
+    def test_set_errors(self):
+        sources = [
+            "remove({1}, 2);",
+            "add([], 1);",
+            "set(1);",
+            "contains(1, 1);",
+        ]
+        for source in sources:
+            with self.subTest(source=source):
+                with self.assertRaises(IaRuntimeError):
+                    run_vm(source)
+
     def test_for_in_iterates_supported_collections(self):
         self.assert_same_as_interpreter(
             """
@@ -218,7 +254,7 @@ class CompilerVMTests(unittest.TestCase):
         sources = [
             'let math = import "math";',
             "class A { fn value() { return 1; } }",
-            "let values = {1, 2};",
+            "let values = [x for x in [1]];",
             "let value: int = 1;",
             "return 1;",
             "break;",

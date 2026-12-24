@@ -300,6 +300,11 @@ class Compiler:
                 self._expression(value)
             self._emit("BUILD_DICT", len(expression.entries), expression.line)
             return
+        if isinstance(expression, nodes.SetLiteral):
+            for item in expression.items:
+                self._expression(item)
+            self._emit("BUILD_SET", len(expression.items), expression.line)
+            return
         if isinstance(expression, nodes.FunctionExpression):
             if expression.return_type is not None or any(
                 type_name is not None for type_name in expression.parameter_types

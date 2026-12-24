@@ -7,7 +7,14 @@ from typing import Any, TextIO
 
 from .compiler import CompiledFunction, CompiledProgram, Instruction
 from .errors import IaRuntimeError
-from .interpreter import Builtin, Environment, format_repr, format_value, is_truthy
+from .interpreter import (
+    Builtin,
+    Environment,
+    SetValue,
+    format_repr,
+    format_value,
+    is_truthy,
+)
 
 
 @dataclass
@@ -29,6 +36,8 @@ class _Iterator:
     def __init__(self, iterable: Any, line: int):
         if isinstance(iterable, dict):
             self.values = list(iterable.keys())
+        elif isinstance(iterable, SetValue):
+            self.values = list(iterable.values)
         elif isinstance(iterable, (list, tuple, str)):
             self.values = iterable
         else:
@@ -107,6 +116,10 @@ class VM:
                         self._items(frame.stack, instruction.arg * 2), instruction.line
                     )
                 )
+            elif opcode == "BUILD_SET":
+                frame.stack.append(
+                    self._set(self._items(frame.stack, instruction.arg))
+                )
             elif opcode == "ITER_BEGIN":
                 frame.stack.append(_Iterator(frame.stack.pop(), instruction.line))
             elif opcode == "ITER_NEXT":
@@ -176,6 +189,13 @@ class VM:
                 ) from error
         return result
 
+    def _set(self, items: list[Any]) -> SetValue:
+        result = SetValue([])
+        for value in items:
+            if not self._set_contains(result, value):
+                result.values.append(value)
+        return result
+
     def _call(
         self, frame: _Frame, instruction: Instruction, frames: list[_Frame]
     ) -> None:
@@ -234,12 +254,16 @@ class VM:
                 f"{self._format_repr(key)}: {self._format_repr(item)}"
                 for key, item in value.items()
             ) + "}"
+        if isinstance(value, SetValue):
+            if not value.values:
+                return "set()"
+            return "{" + ", ".join(self._format_repr(item) for item in value.values) + "}"
         return format_value(value)
 
     def _format_repr(self, value: Any) -> str:
         if isinstance(value, str):
             return format_repr(value)
-        if isinstance(value, (VMFunction, list, tuple, dict)):
+        if isinstance(value, (VMFunction, list, tuple, dict, SetValue)):
             return self._format(value)
         return format_repr(value)
 
@@ -310,6 +334,12 @@ class VM:
     def _equal(self, left: Any, right: Any) -> bool:
         if self._is_number(left) and self._is_number(right):
             return left == right
+        if isinstance(left, SetValue) or isinstance(right, SetValue):
+            if not isinstance(left, SetValue) or not isinstance(right, SetValue):
+                return False
+            if len(left.values) != len(right.values):
+                return False
+            return all(self._set_contains(right, item) for item in left.values)
         if isinstance(left, (VMFunction, Builtin)) or isinstance(
             right, (VMFunction, Builtin)
         ):
@@ -321,6 +351,9 @@ class VM:
                 self._equal(a, b) for a, b in zip(left, right)
             )
         return left == right
+
+    def _set_contains(self, set_value: SetValue, value: Any) -> bool:
+        return any(self._equal(value, existing) for existing in set_value.values)
 
     def _index(self, object_value: Any, index: Any, line: int) -> Any:
         if isinstance(object_value, dict):
@@ -392,6 +425,10 @@ class VM:
     def _install_builtins(self) -> None:
         builtins = {
             "len": Builtin("len", self._builtin_len),
+            "set": Builtin("set", self._builtin_set),
+            "add": Builtin("add", self._builtin_add),
+            "remove": Builtin("remove", self._builtin_remove),
+            "contains": Builtin("contains", self._builtin_contains),
             "input": Builtin("input", self._builtin_input),
             "str": Builtin("str", self._builtin_str),
             "int": Builtin("int", self._builtin_int),
@@ -412,10 +449,65 @@ class VM:
 
     def _builtin_len(self, arguments: list[Any], line: int) -> int:
         self._arity("len", arguments, line, 1)
+        value = arguments[0]
+        if isinstance(value, SetValue):
+            return len(value.values)
+        if isinstance(value, (str, list, dict, tuple)):
+            return len(value)
+        raise IaRuntimeError(
+            f"'len' attend une chaîne, un tableau, un tuple, un set ou un dictionnaire (ligne {line})"
+        )
+
+    def _iterable_to_list(self, value: Any, name: str, line: int) -> list[Any]:
+        if isinstance(value, SetValue):
+            return list(value.values)
+        if isinstance(value, dict):
+            return list(value.keys())
+        if isinstance(value, (list, tuple, str)):
+            return list(value)
+        raise IaRuntimeError(f"'{name}' attend une collection itérable (ligne {line})")
+
+    def _builtin_set(self, arguments: list[Any], line: int) -> SetValue:
+        self._arity("set", arguments, line, 0, 1)
+        result = SetValue([])
+        if not arguments:
+            return result
+        for value in self._iterable_to_list(arguments[0], "set", line):
+            if not self._set_contains(result, value):
+                result.values.append(value)
+        return result
+
+    def _builtin_add(self, arguments: list[Any], line: int) -> None:
+        self._arity("add", arguments, line, 2)
+        set_value, value = arguments
+        if not isinstance(set_value, SetValue):
+            raise IaRuntimeError(f"'add' attend un set en premier argument (ligne {line})")
+        if not self._set_contains(set_value, value):
+            set_value.values.append(value)
+        return None
+
+    def _builtin_remove(self, arguments: list[Any], line: int) -> None:
+        self._arity("remove", arguments, line, 2)
+        set_value, value = arguments
+        if not isinstance(set_value, SetValue):
+            raise IaRuntimeError(f"'remove' attend un set en premier argument (ligne {line})")
+        for index, existing in enumerate(set_value.values):
+            if self._equal(value, existing):
+                set_value.values.pop(index)
+                return None
+        raise IaRuntimeError(f"Valeur absente du set (ligne {line})")
+
+    def _builtin_contains(self, arguments: list[Any], line: int) -> bool:
+        self._arity("contains", arguments, line, 2)
+        container, value = arguments
+        if isinstance(container, SetValue):
+            return self._set_contains(container, value)
+        if not isinstance(container, (list, tuple, str, dict)):
+            raise IaRuntimeError(f"'contains' attend une collection (ligne {line})")
         try:
-            return len(arguments[0])
+            return value in container
         except TypeError as error:
-            raise IaRuntimeError(f"Longueur impossible (ligne {line})") from error
+            raise IaRuntimeError(f"Valeur de recherche invalide (ligne {line})") from error
 
     def _builtin_input(self, arguments: list[Any], line: int) -> str:
         self._arity("input", arguments, line, 0, 1)
@@ -529,6 +621,8 @@ class VM:
             return "tuple"
         if isinstance(value, dict):
             return "dictionary"
+        if isinstance(value, SetValue):
+            return "set"
         if isinstance(value, (VMFunction, Builtin)):
             return "function"
         return "unknown"

@@ -2,7 +2,7 @@ fn add(a, b) {
   return a + b;
 }
 
-let values = [1, 2, 3];
+let values = {1, 2, 2, 3};
 let total = 0;
 for (let value in values) {
   total = total + value;

@@ -82,7 +82,7 @@ PYTHONPATH=src python3 -m ia --compile examples/vm.ia
 PYTHONPATH=src python3 -m ia --vm examples/vm.ia
 ```
 
-`--compile` affiche le bytecode ; `--vm` compile puis exécute le programme avec la VM Ia. Cette première VM prend en charge les variables, expressions, tableaux, tuples, dictionnaires, conditions, boucles `for` et `for...in`, fonctions, fermetures et plusieurs builtin essentiels. Les imports, classes, exceptions, generators, sets et annotations de types sont encore refusés explicitement. Consultez le [guide de la VM](docs/vm.md) pour la liste exacte du sous-ensemble.
+`--compile` affiche le bytecode ; `--vm` compile puis exécute le programme avec la VM Ia. Cette première VM prend en charge les variables, expressions, tableaux, tuples, dictionnaires, sets, conditions, boucles `for` et `for...in`, fonctions, fermetures et plusieurs builtin essentiels. Les imports, classes, exceptions, generators et annotations de types sont encore refusés explicitement. Consultez le [guide de la VM](docs/vm.md) pour la liste exacte du sous-ensemble.
 
 ### Mode restreint `--sandbox`
 
