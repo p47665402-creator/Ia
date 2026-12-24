@@ -1,0 +1,27 @@
+let models = import "models.ia";
+let files = import "files";
+let json = import "json";
+
+export fn charger(chemin) {
+  if (!files.exists(chemin)) {
+    return [];
+  }
+  let text = files.read(chemin);
+  if (text == "") {
+    return [];
+  }
+  let data = json.parse(text);
+  let etudiants = [];
+  for (let item in data) {
+    push(etudiants, models.depuis_dict(item));
+  }
+  return etudiants;
+}
+
+export fn sauvegarder(chemin, etudiants) {
+  let data = [];
+  for (let etudiant in etudiants) {
+    push(data, etudiant.vers_dict());
+  }
+  files.write(chemin, json.stringify(data));
+}
