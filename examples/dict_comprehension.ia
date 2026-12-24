@@ -1,0 +1,13 @@
+let squares = {x: x * x for x in [1, 2, 3, 4] if x % 2 == 0};
+print squares;
+
+let labels = {"note_" + str(x): x * 10 for x in [1, 2]};
+print labels;
+
+fn values() {
+  yield 3;
+  yield 4;
+}
+
+let generated = {x: x * x for x in values()};
+print generated;

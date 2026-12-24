@@ -740,6 +740,8 @@ class Interpreter:
             return result
         if isinstance(expression, nodes.ComprehensionExpression):
             return self._comprehension(expression, environment)
+        if isinstance(expression, nodes.DictionaryComprehensionExpression):
+            return self._dictionary_comprehension(expression, environment)
         if isinstance(expression, nodes.DictionaryLiteral):
             result = {}
             for key_expression, value_expression in expression.entries:
@@ -885,6 +887,42 @@ class Interpreter:
             ):
                 continue
             result.append(self._evaluate(expression.value, iteration_environment))
+        return result
+
+    def _dictionary_comprehension(
+        self,
+        expression: nodes.DictionaryComprehensionExpression,
+        environment: Environment,
+    ) -> dict[Any, Any]:
+        iterable = self._evaluate(expression.iterable, environment)
+        if isinstance(iterable, dict):
+            values = list(iterable.keys())
+        elif isinstance(iterable, SetValue):
+            values = list(iterable.values)
+        elif isinstance(iterable, GeneratorValue):
+            values = iterable
+        elif isinstance(iterable, (list, tuple, str)):
+            values = iterable
+        else:
+            raise IaRuntimeError(
+                f"Comprehension sur une valeur non itérable (ligne {expression.line})"
+            )
+        result = {}
+        for value in values:
+            iteration_environment = Environment(environment)
+            iteration_environment.define(expression.name, value)
+            if expression.condition is not None and not is_truthy(
+                self._evaluate(expression.condition, iteration_environment)
+            ):
+                continue
+            key = self._evaluate(expression.key, iteration_environment)
+            item = self._evaluate(expression.value, iteration_environment)
+            try:
+                result[key] = item
+            except TypeError as error:
+                raise IaRuntimeError(
+                    f"Clé de dictionnaire non hachable (ligne {expression.line})"
+                ) from error
         return result
 
     def _super(
