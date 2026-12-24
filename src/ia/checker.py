@@ -51,12 +51,16 @@ class TypeChecker:
         self.scopes: list[Scope] = []
         self.return_types: list[str | None] = []
         self.class_names: set[str] = set()
+        self.loop_depth = 0
+        self.generator_depth = 0
 
     def check(self, statements: list[nodes.Statement]) -> list[TypeIssue]:
         self.issues = []
         self.scopes = [Scope()]
         self.return_types = []
         self.class_names = {"Exception"}
+        self.loop_depth = 0
+        self.generator_depth = 0
         self._install_builtins()
         for statement in statements:
             self._check_statement(statement)
@@ -227,7 +231,9 @@ class TypeChecker:
             return
         if isinstance(statement, nodes.WhileStatement):
             self._infer(statement.condition)
+            self.loop_depth += 1
             self._check_statement(statement.body)
+            self.loop_depth -= 1
             return
         if isinstance(statement, nodes.ForStatement):
             self._push_scope()
@@ -239,18 +245,23 @@ class TypeChecker:
                     self._check_statement(statement.increment)
                 else:
                     self._infer(statement.increment)
+            self.loop_depth += 1
             self._check_statement(statement.body)
+            self.loop_depth -= 1
             self._pop_scope()
             return
         if isinstance(statement, nodes.ForInStatement):
             iterable_type = self._infer(statement.iterable)
+            self._check_iterable(iterable_type, statement.line)
             self._push_scope()
             if statement.declare:
                 self._define(
                     statement.name,
                     "string" if iterable_type == "string" else None,
                 )
+            self.loop_depth += 1
             self._check_statement(statement.body)
+            self.loop_depth -= 1
             self._pop_scope()
             return
         if isinstance(statement, nodes.TryStatement):
@@ -266,7 +277,17 @@ class TypeChecker:
         if isinstance(statement, nodes.ThrowStatement):
             self._infer(statement.value)
             return
+        if isinstance(statement, nodes.BreakStatement):
+            if self.loop_depth == 0:
+                self._issue(statement.line, "'break' hors d’une boucle")
+            return
+        if isinstance(statement, nodes.ContinueStatement):
+            if self.loop_depth == 0:
+                self._issue(statement.line, "'continue' hors d’une boucle")
+            return
         if isinstance(statement, nodes.YieldStatement):
+            if self.generator_depth == 0:
+                self._issue(statement.line, "'yield' hors d’un générateur")
             if statement.value is not None:
                 self._infer(statement.value)
             return
@@ -315,6 +336,10 @@ class TypeChecker:
         signature = FunctionSignature(tuple(parameter_types), return_type)
         if name is not None:
             self._define_function(name, signature)
+        previous_loop_depth = self.loop_depth
+        previous_generator_depth = self.generator_depth
+        self.loop_depth = 0
+        self.generator_depth = 1 if self._contains_yield(declaration.body) else 0
         self._push_scope()
         for parameter, parameter_type in zip(
             declaration.parameters, parameter_types
@@ -326,6 +351,8 @@ class TypeChecker:
         for statement in declaration.body.statements:
             self._check_statement(statement)
         self.return_types.pop()
+        self.loop_depth = previous_loop_depth
+        self.generator_depth = previous_generator_depth
         self._pop_scope()
 
     def _infer(self, expression: nodes.Expression) -> str | None:
@@ -407,6 +434,17 @@ class TypeChecker:
             return None
         return None
 
+    def _check_iterable(self, type_name: str | None, line: int) -> None:
+        if type_name is not None and type_name not in {
+            "array",
+            "tuple",
+            "string",
+            "set",
+            "dictionary",
+            "generator",
+        }:
+            self._issue(line, f"Itération impossible sur '{type_name}'")
+
     def _infer_comprehension(
         self,
         expression: nodes.ComprehensionExpression
@@ -414,6 +452,7 @@ class TypeChecker:
         dictionary: bool = False,
     ) -> str:
         iterable_type = self._infer(expression.iterable)
+        self._check_iterable(iterable_type, expression.line)
         self._push_scope()
         self._define(
             expression.name, "string" if iterable_type == "string" else None
@@ -432,14 +471,13 @@ class TypeChecker:
         left = self._infer(expression.left)
         right = self._infer(expression.right)
         operator = expression.operator
-        if operator in {
-            "EQUAL_EQUAL",
-            "BANG_EQUAL",
-            "LESS",
-            "LESS_EQUAL",
-            "GREATER",
-            "GREATER_EQUAL",
-        }:
+        if operator in {"EQUAL_EQUAL", "BANG_EQUAL"}:
+            return "bool"
+        if operator in {"LESS", "LESS_EQUAL", "GREATER", "GREATER_EQUAL"}:
+            numeric = self._is_number(left) and self._is_number(right)
+            strings = left == "string" and right == "string"
+            if left is not None and right is not None and not numeric and not strings:
+                self._issue(expression.line, "Operandes de comparaison incompatibles")
             return "bool"
         if operator in {"AND", "OR"}:
             return left if left == right else None
