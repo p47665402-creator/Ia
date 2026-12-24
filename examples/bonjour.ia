@@ -1,0 +1,5 @@
+let consigne = prompt "Tu es un assistant qui répond en une phrase.\nQuestion : {{question}}";
+let reponse = ask consigne with {
+  question: "Qu'est-ce qu'un langage de programmation pour l'IA ?"
+};
+print reponse;
