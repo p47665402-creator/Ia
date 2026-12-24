@@ -1,0 +1,132 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, fields, is_dataclass
+from typing import Any, Iterator
+
+from . import nodes
+
+
+@dataclass(frozen=True)
+class LintIssue:
+    line: int
+    code: str
+    message: str
+
+
+class Linter:
+    def __init__(self):
+        self.issues: list[LintIssue] = []
+
+    def lint(self, statements: list[nodes.Statement]) -> list[LintIssue]:
+        self.issues = []
+        for node, _ in _walk_with_parent(statements):
+            if isinstance(node, nodes.BlockStatement):
+                self._check_block(node)
+        for node, _ in _walk_with_parent(statements):
+            if isinstance(
+                node, (nodes.FunctionDeclaration, nodes.FunctionExpression)
+            ):
+                self._analyze_function(node)
+        return sorted(
+            self.issues, key=lambda issue: (issue.line, issue.code, issue.message)
+        )
+
+    def _issue(self, line: int, code: str, message: str) -> None:
+        self.issues.append(LintIssue(line, code, message))
+
+    def _check_block(self, block: nodes.BlockStatement) -> None:
+        terminal = None
+        for statement in block.statements:
+            if terminal is not None:
+                self._issue(
+                    statement.line,
+                    "UNREACHABLE_CODE",
+                    f"Code inaccessible après '{terminal}'",
+                )
+                return
+            if isinstance(statement, nodes.ReturnStatement):
+                terminal = "return"
+            elif isinstance(statement, nodes.ThrowStatement):
+                terminal = "throw"
+            elif isinstance(statement, nodes.BreakStatement):
+                terminal = "break"
+            elif isinstance(statement, nodes.ContinueStatement):
+                terminal = "continue"
+
+    def _analyze_function(
+        self,
+        function: nodes.FunctionDeclaration | nodes.FunctionExpression,
+    ) -> None:
+        reads: set[str] = set()
+        for node, parent in _walk_with_parent(function.body):
+            if not isinstance(node, nodes.Variable):
+                continue
+            if (
+                isinstance(parent, nodes.AssignStatement)
+                and parent.target is node
+            ):
+                continue
+            reads.add(node.name)
+
+        function_name = getattr(function, "name", "<anonymous>")
+        for parameter in function.parameters:
+            if parameter not in reads:
+                self._issue(
+                    function.line,
+                    "UNUSED_PARAMETER",
+                    f"Paramètre '{parameter}' de la fonction '{function_name}' inutilisé",
+                )
+
+        local_variables: dict[str, int] = {}
+        exported: set[str] = set()
+        for node in _walk_current_function(function.body):
+            if isinstance(node, nodes.LetStatement) and node.name not in local_variables:
+                local_variables[node.name] = node.line
+            elif isinstance(node, nodes.ExportStatement):
+                exported.add(node.declaration.name)
+
+        for name, line in local_variables.items():
+            if name not in reads and name not in exported:
+                self._issue(
+                    line,
+                    "UNUSED_VARIABLE",
+                    f"Variable locale '{name}' déclarée mais jamais lue",
+                )
+
+
+def _walk_with_parent(
+    node: Any, parent: nodes.Expression | nodes.Statement | None = None
+) -> Iterator[tuple[Any, Any]]:
+    if isinstance(node, (tuple, list)):
+        for item in node:
+            yield from _walk_with_parent(item, parent)
+        return
+    if not is_dataclass(node):
+        return
+    yield node, parent
+    for field in fields(node):
+        child = getattr(node, field.name)
+        if isinstance(child, (tuple, list)):
+            for item in child:
+                yield from _walk_with_parent(item, node)
+        elif is_dataclass(child):
+            yield from _walk_with_parent(child, node)
+
+
+def _walk_current_function(node: Any) -> Iterator[Any]:
+    if isinstance(node, (tuple, list)):
+        for item in node:
+            yield from _walk_current_function(item)
+        return
+    if not is_dataclass(node):
+        return
+    if isinstance(node, (nodes.FunctionDeclaration, nodes.FunctionExpression)):
+        return
+    yield node
+    for field in fields(node):
+        child = getattr(node, field.name)
+        if isinstance(child, (tuple, list)):
+            for item in child:
+                yield from _walk_current_function(item)
+        elif is_dataclass(child):
+            yield from _walk_current_function(child)

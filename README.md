@@ -46,6 +46,14 @@ PYTHONPATH=src python3 -m ia --check examples/type_annotations.ia
 
 Le mode `--check` analyse les annotations, les arguments et retours de fonctions, ainsi que les opérations simples, sans exécuter le programme. Les valeurs dynamiques inconnues sont acceptées : il s’agit d’une vérification progressive, pas encore d’un type checker complet.
 
+### Lint
+
+```bash
+PYTHONPATH=src python3 -m ia --lint examples/type_annotations.ia
+```
+
+Le linter signale progressivement les paramètres et variables locales inutilisés, ainsi que le code inaccessible après `return`, `throw`, `break` ou `continue`. Les variables globales ne sont pas signalées pour limiter les faux positifs.
+
 ### Fonctionnalités disponibles
 
 - variables, affectations, nombres, chaînes, booléens et `none` ;
