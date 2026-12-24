@@ -49,7 +49,7 @@ L’exemple `sum.ia` demande deux entiers au clavier et affiche leur somme. L’
 PYTHONPATH=src python3 -m ia --check examples/type_annotations.ia
 ```
 
-Le mode `--check` analyse les annotations, les arguments et retours de fonctions, ainsi que les opérations simples, sans exécuter le programme. Les valeurs dynamiques inconnues sont acceptées : il s’agit d’une vérification progressive, pas encore d’un type checker complet.
+Le mode `--check` analyse les annotations, les arguments et retours de fonctions, les opérations simples, les comparaisons, les itérables et le contexte de `break`, `continue` et `yield`, sans exécuter le programme. Les valeurs dynamiques inconnues sont acceptées : il s’agit d’une vérification progressive, pas encore d’un type checker complet.
 
 ### Lint
 
