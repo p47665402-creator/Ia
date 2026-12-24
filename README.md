@@ -95,7 +95,7 @@ PYTHONPATH=src python3 -m ia --vm examples/generators.ia
 PYTHONPATH=src python3 -m ia --sandbox examples/sandbox.ia
 ```
 
-Le mode `--sandbox` crée un répertoire temporaire et confine les opérations du module `files` ainsi que les imports de modules dans ce répertoire. Le fichier source peut se trouver ailleurs. Ce mode ne limite ni le CPU ni la mémoire : il ne constitue pas une isolation complète pour du code non fiable.
+Le mode `--sandbox` crée un répertoire temporaire, confine les opérations du module `files` et les imports, puis lance l’interpréteur dans un processus enfant avec timeout et limites POSIX. Le mode `--isolated` propose une isolation similaire pour la VM. Les options `--timeout` et `--max-steps` permettent de borner l’exécution. Ces mécanismes ne fournissent pas les namespaces ni un seccomp généraliste : le code non fiable nécessite une isolation système supplémentaire. Consultez [la documentation de sécurité](docs/security.md).
 
 ### Fonctionnalités disponibles
 
@@ -162,9 +162,19 @@ Ia Native est un prototype complet d’exécution de code machine x86-64 produit
 
 Le validateur décode les instructions uniquement pour les vérifier. Il ne les traduit pas et ne les exécute pas. Le garde `UD2` placé après `exit` empêche l’exécution des données si l’appel système devait retourner.
 
+## Installation Python
+
+```bash
+python3 -m pip install .
+ia examples/general.ia
+ia-native generate "Bonjour"
+```
+
+L’installation ne nécessite aucune dépendance Python externe. Le mode `PYTHONPATH=src` reste disponible pour une utilisation directement depuis le dépôt.
+
 ## Prérequis
 
-- Linux x86-64
+- Linux x86-64 pour Ia Native
 - Python 3.10 ou supérieur
 - Aucune dépendance Python externe
 

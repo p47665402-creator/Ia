@@ -9,6 +9,7 @@ from .compiler import compile_program, disassemble
 from .debugger import Debugger, DebuggerExit
 from .errors import IaError, IaRuntimeError
 from .interpreter import Interpreter
+from .isolated import run_isolated
 from .lexer import Lexer
 from .linter import Linter
 from .parser import Parser
@@ -55,13 +56,37 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Confine les fichiers et les imports dans un répertoire temporaire",
     )
+    parser.add_argument(
+        "--isolated",
+        action="store_true",
+        help="Exécute le programme dans un processus avec limites de ressources",
+    )
+    parser.add_argument("--timeout", type=float, default=2.0)
+    parser.add_argument("--max-steps", type=int)
+    parser.add_argument("--sandbox-child", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("source", help="Chemin du fichier .ia à exécuter")
+    arguments = list(argv) if argv is not None else sys.argv[1:]
     args = parser.parse_args(argv)
     try:
+        if args.timeout <= 0:
+            raise IaRuntimeError("Le délai d’exécution doit être strictement positif")
+        if args.max_steps is not None and args.max_steps <= 0:
+            raise IaRuntimeError("Le budget d’exécution doit être strictement positif")
         if args.sandbox and (args.compile or args.vm):
             raise IaRuntimeError(
                 "--sandbox ne s’applique pas aux modes --compile ou --vm"
             )
+        if args.isolated and args.compile:
+            raise IaRuntimeError("--isolated ne s’applique pas au mode --compile")
+        if (args.sandbox or args.isolated) and not args.sandbox_child:
+            command = [
+                sys.executable,
+                "-m",
+                "ia",
+                *arguments,
+                "--sandbox-child",
+            ]
+            return run_isolated(command, timeout=args.timeout)
         source_path = Path(args.source)
         source = source_path.read_text(encoding="utf-8")
         tokens = Lexer(source).tokenize()
@@ -95,7 +120,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.vm:
             output = VM(
                 base_dir=source_path.resolve().parent, root_dir=Path.cwd()
-            ).run(compile_program(statements))
+            ).run(compile_program(statements), max_steps=args.max_steps)
         else:
             debugger = Debugger(source=source) if args.debug else None
             with ExitStack() as stack:
@@ -109,7 +134,7 @@ def main(argv: list[str] | None = None) -> int:
                     root_dir=root_dir,
                     trace_stream=sys.stderr if args.trace else None,
                     debugger=debugger,
-                ).interpret(statements)
+                ).interpret(statements, max_steps=args.max_steps)
     except DebuggerExit:
         return 0
     except (OSError, IaError) as error:

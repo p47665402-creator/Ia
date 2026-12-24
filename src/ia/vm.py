@@ -192,8 +192,12 @@ class VM:
         self.standard_module_cache: dict[str, dict[str, Any]] = {}
         self.loading_modules: set[Path] = set()
         self._stdlib_interpreter: Interpreter | None = None
+        self._steps_remaining: int | None = None
 
-    def run(self, program: CompiledProgram) -> list[str]:
+    def run(self, program: CompiledProgram, max_steps: int | None = None) -> list[str]:
+        if max_steps is not None and max_steps <= 0:
+            raise ValueError("Le budget d’exécution doit être strictement positif")
+        self._steps_remaining = max_steps
         self.output = []
         self.globals = Environment()
         self.base_dir = self.initial_base_dir
@@ -210,6 +214,13 @@ class VM:
         ]
         self._execute_frames(frames)
         return list(self.output)
+
+    def _tick(self) -> None:
+        if self._steps_remaining is None:
+            return
+        if self._steps_remaining <= 0:
+            raise IaRuntimeError("Budget d’exécution dépassé")
+        self._steps_remaining -= 1
 
     def _execute_frames(
         self,
@@ -236,6 +247,7 @@ class VM:
                 if frames:
                     frames[-1].stack.append(result)
                 continue
+            self._tick()
             instruction = frame.instructions[frame.ip]
             frame.ip += 1
             try:

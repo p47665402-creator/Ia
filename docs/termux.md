@@ -17,6 +17,15 @@ cd Ia
 export PYTHONPATH="$PWD/src"
 ```
 
+Ou installez les commandes standard :
+
+```bash
+python3 -m pip install .
+ia examples/general.ia
+```
+
+Pour une exécution bornée, utilisez `--isolated`, `--timeout` et éventuellement `--max-steps`. Consultez [la documentation de sécurité](security.md) pour les limites exactes.
+
 Vérifiez l’environnement :
 
 ```bash

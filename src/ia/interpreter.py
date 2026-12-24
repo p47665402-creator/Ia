@@ -19,6 +19,7 @@ from . import nodes
 from .errors import IaRuntimeError
 from .lexer import Lexer
 from .parser import Parser
+from . import regex_runner
 
 if TYPE_CHECKING:
     from .debugger import Debugger
@@ -234,6 +235,8 @@ class Interpreter:
         self.exception_class = self._create_exception_class()
         self.output: list[str] = []
         self._trace_lock = threading.Lock()
+        self._budget_lock = threading.Lock()
+        self._steps_remaining: int | None = None
         self._local = threading.local()
         self.function_depth = 0
         self.loop_depth = 0
@@ -288,7 +291,12 @@ class Interpreter:
             if isinstance(declaration, nodes.FunctionDeclaration):
                 self._define_function(declaration, environment)
 
-    def interpret(self, statements: list[nodes.Statement]) -> list[str]:
+    def interpret(
+        self, statements: list[nodes.Statement], max_steps: int | None = None
+    ) -> list[str]:
+        if max_steps is not None and max_steps <= 0:
+            raise ValueError("Le budget d’exécution doit être strictement positif")
+        self._steps_remaining = max_steps
         self.globals = Environment()
         self.exception_class = self._create_exception_class()
         self.output = []
@@ -386,7 +394,16 @@ class Interpreter:
             )
             self.trace_stream.flush()
 
+    def _tick(self) -> None:
+        if self._steps_remaining is None:
+            return
+        with self._budget_lock:
+            if self._steps_remaining <= 0:
+                raise IaRuntimeError("Budget d’exécution dépassé")
+            self._steps_remaining -= 1
+
     def _execute(self, statement: nodes.Statement, environment: Environment) -> None:
+        self._tick()
         self._trace(statement)
         if self.debugger is not None:
             self.debugger.before_statement(statement, environment, self.call_stack)
@@ -764,6 +781,7 @@ class Interpreter:
                 self._execute(statement.finally_body, environment)
 
     def _evaluate(self, expression: nodes.Expression, environment: Environment) -> Any:
+        self._tick()
         if isinstance(expression, nodes.Literal):
             return expression.value
         if isinstance(expression, nodes.Variable):
@@ -1950,6 +1968,8 @@ class Interpreter:
 
     def _compile_regex(self, value: Any, name: str, line: int) -> pyre.Pattern:
         self._require_string(value, name, line)
+        if len(value) > regex_runner.MAX_REGEX_PATTERN_LENGTH:
+            raise IaRuntimeError(f"Expression régulière trop longue (ligne {line})")
         try:
             return pyre.compile(value)
         except pyre.error as error:
@@ -1957,41 +1977,57 @@ class Interpreter:
                 f"Expression régulière invalide (ligne {line})"
             ) from error
 
+    def _regex_execute(
+        self,
+        operation: str,
+        pattern: pyre.Pattern,
+        text: Any,
+        replacement: Any,
+        line: int,
+    ) -> Any:
+        self._require_string(text, f"regex.{operation}", line)
+        if len(text) > regex_runner.MAX_REGEX_TEXT_LENGTH:
+            raise IaRuntimeError(f"Texte regex trop long (ligne {line})")
+        if replacement is not None:
+            self._require_string(replacement, f"regex.{operation}", line)
+            if len(replacement) > regex_runner.MAX_REGEX_REPLACEMENT_LENGTH:
+                raise IaRuntimeError(f"Remplacement regex trop long (ligne {line})")
+            if len(text) * len(replacement) > regex_runner.MAX_REGEX_OUTPUT_LENGTH:
+                raise IaRuntimeError(f"Résultat regex trop volumineux (ligne {line})")
+        try:
+            return regex_runner.execute_regex(
+                operation, pattern.pattern, text, replacement
+            )
+        except regex_runner.RegexTimeoutError as error:
+            raise IaRuntimeError(
+                f"Expression régulière trop coûteuse (ligne {line})"
+            ) from error
+        except regex_runner.RegexExecutionError as error:
+            raise IaRuntimeError(
+                f"Expression régulière invalide (ligne {line})"
+            ) from error
+
     def _builtin_regex_match(self, arguments: list[Any], line: int) -> bool:
         self._arity("regex.match", arguments, line, 2)
         pattern = self._compile_regex(arguments[0], "regex.match", line)
-        text = arguments[1]
-        self._require_string(text, "regex.match", line)
-        return pattern.match(text) is not None
+        return self._regex_execute("match", pattern, arguments[1], None, line)
 
     def _builtin_regex_search(self, arguments: list[Any], line: int) -> str | None:
         self._arity("regex.search", arguments, line, 2)
         pattern = self._compile_regex(arguments[0], "regex.search", line)
-        text = arguments[1]
-        self._require_string(text, "regex.search", line)
-        match = pattern.search(text)
-        return match.group(0) if match is not None else None
+        return self._regex_execute("search", pattern, arguments[1], None, line)
 
     def _builtin_regex_replace(self, arguments: list[Any], line: int) -> str:
         self._arity("regex.replace", arguments, line, 3)
         pattern = self._compile_regex(arguments[0], "regex.replace", line)
-        text = arguments[1]
-        replacement = arguments[2]
-        self._require_string(text, "regex.replace", line)
-        self._require_string(replacement, "regex.replace", line)
-        try:
-            return pattern.sub(replacement, text)
-        except pyre.error as error:
-            raise IaRuntimeError(
-                f"Remplacement regex invalide (ligne {line})"
-            ) from error
+        return self._regex_execute(
+            "replace", pattern, arguments[1], arguments[2], line
+        )
 
     def _builtin_regex_split(self, arguments: list[Any], line: int) -> list[str]:
         self._arity("regex.split", arguments, line, 2)
         pattern = self._compile_regex(arguments[0], "regex.split", line)
-        text = arguments[1]
-        self._require_string(text, "regex.split", line)
-        return pattern.split(text)
+        return self._regex_execute("split", pattern, arguments[1], None, line)
 
     def _builtin_dates_now(self, arguments: list[Any], line: int) -> str:
         self._arity("dates.now", arguments, line, 0)

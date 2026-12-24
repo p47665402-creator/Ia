@@ -18,6 +18,8 @@ jobs:
           - "3.10"
           - "3.11"
           - "3.12"
+          - "3.13"
+          - "3.14"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -28,7 +30,9 @@ jobs:
       - name: Run unit tests
         run: PYTHONPATH=src python3 -m unittest discover -s tests -v
       - name: Compile Python sources
-        run: PYTHONPATH=src python3 -m compileall -q src examples
+        run: PYTHONPATH=src python3 -m compileall -q src examples apps
+      - name: Install package locally
+        run: python3 -m pip install --no-deps --no-build-isolation .
       - name: Check type annotations example
         run: PYTHONPATH=src python3 -m ia --check examples/type_annotations.ia
       - name: Lint type annotations example
