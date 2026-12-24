@@ -26,6 +26,8 @@ class LinuxSandboxTests(unittest.TestCase):
     def require_backend(self, root, source):
         from ia import linux_sandbox
 
+        if not linux_sandbox.is_available():
+            self.skipTest("namespaces Linux indisponibles")
         try:
             linux_sandbox.environment_for(str(source), str(root))
         except SandboxSetupError as error:

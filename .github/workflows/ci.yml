@@ -55,7 +55,16 @@ jobs:
       - name: Run interactive sum example with VM
         run: printf '12\n8\n' | PYTHONPATH=src python3 -m ia --vm examples/sum.ia
       - name: Run sandbox example
-        run: PYTHONPATH=src python3 -m ia --sandbox examples/sandbox.ia
+        run: |
+          if PYTHONPATH=src python3 -c 'from ia import linux_sandbox; raise SystemExit(0 if linux_sandbox.is_available() else 1)'; then
+            PYTHONPATH=src python3 -m ia --sandbox examples/sandbox.ia
+          else
+            echo "Backend Linux sandbox indisponible ; vérification de l’échec fermé"
+            if PYTHONPATH=src python3 -m ia --sandbox examples/sandbox.ia; then
+              echo "Le sandbox a réussi malgré l’indisponibilité" >&2
+              exit 1
+            fi
+          fi
       - name: Run general language example
         run: PYTHONPATH=src python3 -m ia examples/general.ia
       - name: Run extended language example

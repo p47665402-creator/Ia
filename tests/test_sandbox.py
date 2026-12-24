@@ -1,13 +1,20 @@
 import io
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
+from ia import linux_sandbox
 from ia.cli import main
 
 
 class SandboxTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if sys.platform.startswith("linux") and not linux_sandbox.is_available():
+            raise unittest.SkipTest("namespaces Linux indisponibles")
+
     def test_sandbox_allows_local_file_operations(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory, "program.ia")

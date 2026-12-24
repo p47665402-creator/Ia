@@ -4,6 +4,7 @@ import ctypes
 import json
 import os
 import platform
+import subprocess
 import sys
 import sysconfig
 from pathlib import Path
@@ -220,6 +221,35 @@ def _build_rules(source: str, sandbox_root: str, handled: int) -> list[list[obje
     add(source_path.parent, _FS_READ_DIR)
     add(sandbox_root, handled, required=True)
     return [[path, access] for path, access in sorted(rules.items())]
+
+
+def is_available() -> bool:
+    if not sys.platform.startswith("linux"):
+        return False
+    try:
+        _syscall_numbers()
+        _load_libc()
+        _landlock_abi()
+    except SandboxSetupError:
+        return False
+    flags = _CLONE_NEWUSER | _CLONE_NEWNS | _CLONE_NEWNET
+    probe = (
+        "import ctypes, sys\n"
+        "libc = ctypes.CDLL(None, use_errno=True)\n"
+        f"sys.exit(0 if libc.unshare({flags}) == 0 else 1)\n"
+    )
+    try:
+        result = subprocess.run(
+            [sys.executable, "-c", probe],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return result.returncode == 0
 
 
 def environment_for(source_path: str, sandbox_root: str) -> dict[str, str]:

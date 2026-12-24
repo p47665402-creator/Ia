@@ -25,7 +25,7 @@ Sous Linux, `--sandbox` active en plus un backend **fail-closed** :
 - le nouveau namespace réseau ne fournit pas d’interface externe ; les tests vérifient aussi l’inaccessibilité d’un serveur loopback du parent ;
 - si un namespace, Landlock ou une règle ne peut pas être établi, le programme enfant n’est pas exécuté et la commande retourne une erreur au lieu de rétrograder silencieusement.
 
-Le répertoire temporaire est créé par le parent afin que la politique Landlock connaisse son chemin exact.
+Le répertoire temporaire est créé par le parent afin que la politique Landlock connaisse son chemin exact. `linux_sandbox.is_available()` fournit une sonde de pré-vérification pour les tests et la CI ; elle ne désactive jamais le mode fail-closed de l’exécution.
 
 Le lanceur utilise :
 
