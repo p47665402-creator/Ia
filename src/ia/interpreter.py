@@ -1201,7 +1201,7 @@ class Interpreter:
 
     @staticmethod
     def _require_integer(value: Any, line: int) -> None:
-        runtime.require_integer(value, line, "Entier attendu pour un index")
+        runtime.require_integer(value, line)
 
     @staticmethod
     def _require_math_integer(value: Any, line: int) -> None:

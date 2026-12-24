@@ -27,6 +27,24 @@ class VMCompatibilityTests(unittest.TestCase):
             "try { throw \"x\"; } catch (error) { print error; }",
             "fn values() { yield 1; yield 2; } let g = values(); print next(g);",
             "let squares = [x * x for x in [1, 2, 3]]; print squares;",
+            "print 1 + 2 * 3; print 7 / 2; print 7 % 2;",
+            'print "a" + "b"; print [1] + [2];',
+            "let a = [1, 2]; a[-1] = 4; print a[-1];",
+            'let t = (1, "a"); print t; print t[-1];',
+            "let s = {1, 2, 1}; print s; print contains(s, 2);",
+            'let d = {"a": 1}; print d["a"]; print keys(d);',
+            "print map(fn (x) { return x * 2; }, (1, 2, 3));",
+            "print filter(fn (x) { return x > 1; }, {1, 2, 3});",
+            "print reduce(fn (a, b) { return a + b; }, (1, 2, 3), 0);",
+            'print join((1, 2, 3), "-"); print unique((1, 1, 2));',
+            'print zip((1, 2), "ab"); print enumerate({"a": 1});',
+            "print reverse((1, 2, 3)); print sort((3, 1, 2));",
+            "fn values() { yield 1; yield 2; } print map(fn (x) { return x * 3; }, values());",
+            "fn outer(x) { return fn (y) { return x + y; }; } let f = outer(3); print f(4);",
+            "fn first() { return second(); } fn second() { return 2; } print first();",
+            "class A { fn value() { return 1; } } class B extends A { fn value() { return super.value() + 1; } } print B().value();",
+            "try { throw \"x\"; } catch (e) { print e; } finally { print \"finally\"; }",
+            "let x: float = 1; print x;",
         ]
         for source in sources:
             with self.subTest(source=source):
@@ -38,6 +56,17 @@ class VMCompatibilityTests(unittest.TestCase):
             "let x: int = \"s\";",
             "print missing;",
             "throw \"boom\";",
+            "print [1][true];",
+            "print range(true);",
+            "print range(1, 2, true);",
+            "print [1][4];",
+            'print {"a": 1}["b"];',
+            'print 1 + "a";',
+            'print 1 < "a";',
+            "break;",
+            "yield 1;",
+            'fn f(a: int) { return a; } print f("x");',
+            'fn f(): int { return "x"; } print f();',
         ]
         for source in sources:
             with self.subTest(source=source):
