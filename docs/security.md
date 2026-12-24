@@ -12,7 +12,7 @@ Les opérations `regex.match`, `regex.search`, `regex.replace` et `regex.split`,
 - résultat : 65 536 caractères ou taille agrégée équivalente, avec une borne anticipée pour l’expansion des remplacements ;
 - `split` : au maximum 4 096 items.
 
-Sur POSIX, lorsque ces limites sont disponibles, le worker impose aussi une limite CPU de cinq secondes, 256 Mio d’espace d’adressage et l’interdiction des core dumps ; le timeout parent reste d’une seconde. Une expression coûteuse, un motif invalide ou un résultat excessif produit une erreur Ia. Ces protections s’appliquent à l’interpréteur et à la VM. Elles ne remplacent pas une isolation système complète.
+Sur POSIX, lorsque ces limites sont disponibles, le worker impose aussi une limite CPU de cinq secondes, 256 Mio d’espace d’adressage et l’interdiction des core dumps ; le timeout parent reste d’une seconde. Lorsque `spawn` est le seul mode disponible et que l’entrée standard ne fournit pas de fichier principal, un sous-processus Python assure le même worker avec les mêmes bornes, y compris sous Windows. Une expression coûteuse, un motif invalide ou un résultat excessif produit une erreur Ia. Ces protections s’appliquent à l’interpréteur et à la VM. Elles ne remplacent pas une isolation système complète.
 
 ## `--sandbox` et `--isolated`
 
