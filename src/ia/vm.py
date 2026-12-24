@@ -1011,12 +1011,16 @@ class VM:
         raise IaRuntimeError(f"Affectation de propriété impossible (ligne {line})")
 
     def _index(self, object_value: Any, index: Any, line: int) -> Any:
-        return runtime.get_index(object_value, index, line)
+        return runtime.get_index(
+            object_value, index, line, "Entier attendu pour un index"
+        )
 
     def _set_index(
         self, object_value: Any, index: Any, value: Any, line: int
     ) -> None:
-        runtime.set_index(object_value, index, value, line)
+        runtime.set_index(
+            object_value, index, value, line, "Entier attendu pour un index"
+        )
 
     @staticmethod
     def _arity(
