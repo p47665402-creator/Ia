@@ -4,14 +4,15 @@ Ce document décrit les mécanismes réellement implémentés. Il ne constitue p
 
 ## Expressions régulières
 
-Les opérations `regex.match`, `regex.search`, `regex.replace` et `regex.split` sont exécutées dans un worker séparé avec un délai maximal d’une seconde. Les limites par défaut sont :
+Les opérations `regex.match`, `regex.search`, `regex.replace` et `regex.split`, ainsi que la compilation du motif, sont exécutées dans un worker séparé avec un délai maximal d’une seconde. Les limites par défaut sont :
 
 - motif : 1 024 caractères ;
 - texte : 65 536 caractères ;
 - remplacement : 1 024 caractères ;
-- résultat : 65 536 caractères, avec une borne anticipée pour l’expansion des remplacements.
+- résultat : 65 536 caractères ou taille agrégée équivalente, avec une borne anticipée pour l’expansion des remplacements ;
+- `split` : au maximum 4 096 items.
 
-Une expression coûteuse ou un résultat excessif produit une erreur Ia. Ces protections s’appliquent à l’interpréteur et à la VM. Elles ne remplacent pas une isolation système complète.
+Sur POSIX, lorsque ces limites sont disponibles, le worker impose aussi une limite CPU de cinq secondes, 256 Mio d’espace d’adressage et l’interdiction des core dumps ; le timeout parent reste d’une seconde. Une expression coûteuse, un motif invalide ou un résultat excessif produit une erreur Ia. Ces protections s’appliquent à l’interpréteur et à la VM. Elles ne remplacent pas une isolation système complète.
 
 ## `--sandbox` et `--isolated`
 

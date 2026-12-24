@@ -1,6 +1,6 @@
 import unittest
 
-from ia import Interpreter, Lexer, Parser, VM
+from ia import Interpreter, Lexer, Parser, VM, regex_runner
 from ia.compiler import compile_program
 from ia.errors import IaRuntimeError
 
@@ -53,6 +53,32 @@ class RegexSecurityTests(unittest.TestCase):
                 with self.assertRaises(IaRuntimeError) as context:
                     run(source, vm=vm)
                 self.assertIn("coûteuse", str(context.exception))
+
+    def test_invalid_pattern_is_reported_in_both_modes(self):
+        source = 'let regex = import "regex"; regex.match("[", "a");'
+        for vm in (False, True):
+            with self.subTest(vm=vm):
+                with self.assertRaises(IaRuntimeError) as context:
+                    run(source, vm=vm)
+                self.assertIn("invalide", str(context.exception))
+
+    def test_split_item_limit_is_enforced_in_both_modes(self):
+        source = (
+            'let regex = import "regex"; regex.split("", "'
+            + ("a" * (regex_runner.MAX_REGEX_SPLIT_ITEMS + 1))
+            + '");'
+        )
+        for vm in (False, True):
+            with self.subTest(vm=vm):
+                with self.assertRaises(IaRuntimeError) as context:
+                    run(source, vm=vm)
+                self.assertIn("volumineux", str(context.exception))
+
+    def test_nonfinite_timeout_is_rejected(self):
+        for timeout in (float("nan"), float("inf"), 0, -1):
+            with self.subTest(timeout=timeout):
+                with self.assertRaises(ValueError):
+                    regex_runner.execute_regex("match", "a", "a", timeout=timeout)
 
 
 if __name__ == "__main__":

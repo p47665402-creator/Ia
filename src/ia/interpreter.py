@@ -3,7 +3,6 @@ from __future__ import annotations
 import json as pyjson
 import math as pymath
 import queue
-import re as pyre
 import sys
 import threading
 from dataclasses import fields, is_dataclass
@@ -1697,21 +1696,16 @@ class Interpreter:
                 f"Impossible de vérifier le fichier (ligne {line})"
             ) from error
 
-    def _compile_regex(self, value: Any, name: str, line: int) -> pyre.Pattern:
+    def _compile_regex(self, value: Any, name: str, line: int) -> str:
         self._require_string(value, name, line)
         if len(value) > regex_runner.MAX_REGEX_PATTERN_LENGTH:
             raise IaRuntimeError(f"Expression régulière trop longue (ligne {line})")
-        try:
-            return pyre.compile(value)
-        except pyre.error as error:
-            raise IaRuntimeError(
-                f"Expression régulière invalide (ligne {line})"
-            ) from error
+        return value
 
     def _regex_execute(
         self,
         operation: str,
-        pattern: pyre.Pattern,
+        pattern: str,
         text: Any,
         replacement: Any,
         line: int,
@@ -1727,11 +1721,15 @@ class Interpreter:
                 raise IaRuntimeError(f"Résultat regex trop volumineux (ligne {line})")
         try:
             return regex_runner.execute_regex(
-                operation, pattern.pattern, text, replacement
+                operation, pattern, text, replacement
             )
         except regex_runner.RegexTimeoutError as error:
             raise IaRuntimeError(
                 f"Expression régulière trop coûteuse (ligne {line})"
+            ) from error
+        except regex_runner.RegexResultTooLargeError as error:
+            raise IaRuntimeError(
+                f"Résultat regex trop volumineux (ligne {line})"
             ) from error
         except regex_runner.RegexExecutionError as error:
             raise IaRuntimeError(
