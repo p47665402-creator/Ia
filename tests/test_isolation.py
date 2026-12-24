@@ -1,13 +1,17 @@
 import io
+import os
+import subprocess
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 from ia import Interpreter, Lexer, Parser, VM
 from ia.cli import main
 from ia.compiler import compile_program
 from ia.errors import IaRuntimeError
+from ia.isolated import run_isolated
 
 
 def parse(source):
@@ -22,6 +26,7 @@ class IsolationTests(unittest.TestCase):
             result = main(arguments)
         return result, output.getvalue(), errors.getvalue()
 
+    @unittest.skipUnless(os.name == "posix", "nécessite POSIX")
     def test_isolated_runs_interpreter_and_vm(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory, "simple.ia")
@@ -34,6 +39,7 @@ class IsolationTests(unittest.TestCase):
                     self.assertEqual(result, 0, errors)
                     self.assertEqual(output, "ok\n")
 
+    @unittest.skipUnless(os.name == "posix", "nécessite POSIX")
     def test_isolated_stops_infinite_loop(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory, "loop.ia")
@@ -44,6 +50,17 @@ class IsolationTests(unittest.TestCase):
             self.assertEqual(result, 1)
             self.assertIn("délai", errors)
 
+    def test_isolated_closes_stdin_and_inherited_fds(self):
+        with mock.patch(
+            "ia.isolated.subprocess.Popen", side_effect=OSError("arrêt")
+        ) as popen:
+            with redirect_stderr(io.StringIO()):
+                result = run_isolated(["python"])
+        self.assertEqual(result, 1)
+        arguments = popen.call_args.kwargs
+        self.assertEqual(arguments["stdin"], subprocess.DEVNULL)
+        self.assertTrue(arguments["close_fds"])
+
     def test_max_steps_bounds_api_execution(self):
         statements = parse("while (true) { }")
         with self.assertRaises(IaRuntimeError):
@@ -51,6 +68,7 @@ class IsolationTests(unittest.TestCase):
         with self.assertRaises(IaRuntimeError):
             VM().run(compile_program(statements), max_steps=100)
 
+    @unittest.skipUnless(os.name == "posix", "nécessite POSIX")
     def test_sandbox_rejects_symlink_escape(self):
         with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryDirectory() as outside_directory:
             root = Path(directory)

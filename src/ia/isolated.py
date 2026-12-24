@@ -56,12 +56,13 @@ def run_isolated(command: list[str], timeout: float = DEFAULT_TIMEOUT) -> int:
     try:
         process = subprocess.Popen(
             command,
-            stdin=None,
+            stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
             bufsize=1,
             env=environment,
+            close_fds=True,
             preexec_fn=_limit_child_resources if os.name == "posix" else None,
             start_new_session=os.name == "posix",
         )

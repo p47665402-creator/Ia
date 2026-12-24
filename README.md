@@ -170,11 +170,13 @@ Le validateur décode les instructions uniquement pour les vérifier. Il ne les 
 
 ```bash
 python3 -m pip install .
+ia --version
+ia-native --version
 ia examples/general.ia
 ia-native generate "Bonjour"
 ```
 
-L’installation ne nécessite aucune dépendance Python externe. Le mode `PYTHONPATH=src` reste disponible pour une utilisation directement depuis le dépôt.
+L’installation ne nécessite aucune dépendance Python externe. Le mode `PYTHONPATH=src` reste disponible pour une utilisation directement depuis le dépôt. Consultez [le guide d’installation](docs/installation.md) et [la portabilité](docs/portability.md).
 
 ## Prérequis
 

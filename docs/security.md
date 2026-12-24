@@ -24,7 +24,10 @@ Le lanceur utilise, sur POSIX :
 - 256 Mio d’espace d’adressage ;
 - 1 Mio de taille de fichier ;
 - 64 descripteurs ouverts ;
-- l’interdiction des core dumps.
+- l’interdiction des core dumps ;
+- stdin reconnecté à `DEVNULL` et fermeture des descripteurs hérités lorsque le système le permet.
+
+Sur Windows, les limites POSIX ne sont pas appliquées ; le timeout du processus reste disponible mais ne constitue pas une isolation équivalente.
 
 `--max-steps` permet aussi de borner le nombre d’instructions ou d’évaluations dans l’API et la CLI. Ces mécanismes ne fournissent pas les namespaces, le contrôle d’accès complet au système de fichiers ou un seccomp généraliste. Le code non fiable ne doit pas être exécuté sans une isolation système supplémentaire adaptée.
 

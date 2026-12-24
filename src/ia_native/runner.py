@@ -2,8 +2,12 @@ import ctypes
 import multiprocessing
 import os
 import platform
-import resource
 import tempfile
+
+try:
+    import resource
+except ImportError:
+    resource = None
 from dataclasses import dataclass
 
 from .errors import RunnerError
@@ -72,6 +76,8 @@ def _child_entry(code: bytes, output_fd: int) -> None:
 
 
 def _limit_resources() -> None:
+    if resource is None:
+        raise RunnerError("Les limites de ressources natifs sont indisponibles")
     resource.setrlimit(resource.RLIMIT_CPU, (1, 1))
     resource.setrlimit(resource.RLIMIT_FSIZE, (_MAX_OUTPUT_BYTES, _MAX_OUTPUT_BYTES))
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
@@ -164,11 +170,18 @@ def _jump(code: int, value: int, jt: int, jf: int) -> _SockFilter:
     return _SockFilter(code, jt, jf, value)
 
 
+def is_native_supported() -> bool:
+    return platform.system() == "Linux" and platform.machine().lower() in {
+        "x86_64",
+        "amd64",
+    }
+
+
 def run_validated(program: ValidatedProgram, timeout: float = 2.0) -> RunResult:
-    if platform.system() != "Linux" or platform.machine() != "x86_64":
-        raise RunnerError("L’exécution native est limitée à Linux x86-64")
     if timeout <= 0:
         raise RunnerError("Le délai d’exécution doit être strictement positif")
+    if not is_native_supported():
+        raise RunnerError("L’exécution native est limitée à Linux x86-64")
     program = validate_program(program.code)
 
     with tempfile.TemporaryFile() as output_file:
