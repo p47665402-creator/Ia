@@ -68,6 +68,44 @@ class CompilerVMTests(unittest.TestCase):
             """
         )
 
+    def test_for_in_iterates_supported_collections(self):
+        self.assert_same_as_interpreter(
+            """
+            let total = 0;
+            for (let value in [1, 2, 3]) { total = total + value; }
+            for (let value in (4, 5)) { total = total + value; }
+            let text = "";
+            for (let char in "ab") { text = text + char; }
+            let keys = "";
+            for (let key in {"x": 1, "y": 2}) { keys = keys + key; }
+            let current = 0;
+            for (current in [6]) { total = total + current; }
+            print total;
+            print text;
+            print keys;
+            print current;
+            """
+        )
+
+    def test_for_in_break_continue_and_nested_loops(self):
+        self.assert_same_as_interpreter(
+            """
+            let total = 0;
+            for (let value in [1, 2, 3, 4]) {
+              if (value == 2) { continue; }
+              if (value == 4) { break; }
+              total = total + value;
+            }
+            for (let x in [1, 2]) {
+              for (let y in [3, 4]) {
+                if (y == 4) { break; }
+                total = total + x * y;
+              }
+            }
+            print total;
+            """
+        )
+
     def test_functions_recursion_closures_and_anonymous_functions(self):
         self.assert_same_as_interpreter(
             """
@@ -180,7 +218,7 @@ class CompilerVMTests(unittest.TestCase):
         sources = [
             'let math = import "math";',
             "class A { fn value() { return 1; } }",
-            "for (let value in [1]) { print value; }",
+            "let values = {1, 2};",
             "let value: int = 1;",
             "return 1;",
             "break;",
