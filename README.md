@@ -2,7 +2,7 @@
 
 ## Langage généraliste
 
-Ia est un prototype de langage généraliste avec une syntaxe proche du C. Il permet d’écrire des programmes avec des variables, des fonctions, des classes et leur héritage, des exceptions, des compréhensions, des fonctions anonymes, des conditions, des boucles, des tableaux et des dictionnaires.
+Ia est un prototype de langage généraliste avec une syntaxe proche du C. Il permet d’écrire des programmes avec des variables, des fonctions, des classes et leur héritage, des exceptions, des compréhensions, des fonctions anonymes, des conditions, des boucles, des tableaux et des dictionnaires. Un compilateur et une VM progressifs couvrent déjà un sous-ensemble impératif du langage.
 
 ```ia
 fn add(a, b) {
@@ -37,9 +37,11 @@ PYTHONPATH=src python3 -m ia examples/custom_exceptions.ia
 PYTHONPATH=src python3 -m ia examples/dict_comprehension.ia
 PYTHONPATH=src python3 -m ia --sandbox examples/sandbox.ia
 PYTHONPATH=src python3 -m ia --debug examples/debugger.ia
+PYTHONPATH=src python3 -m ia --compile examples/vm.ia
+PYTHONPATH=src python3 -m ia --vm examples/vm.ia
 ```
 
-L’exemple `sum.ia` demande deux entiers au clavier et affiche leur somme. L’exemple `module_demo.ia` illustre les imports, les exports et les fonctions mathématiques. Les exemples `collections.ia`, `iterators.ia` et `for_in.ia` illustrent les collections, les chaînes et l’itération. L’exemple `type_annotations.ia` illustre les annotations de types. L’exemple `sets_tuples.ia` illustre les tuples et les sets. L’exemple `generators.ia` illustre les generators paresseux avec `yield`. L’exemple `stdlib.ia` illustre les modules standard. L’exemple `math_module.ia` illustre les constantes et les fonctions du module `math`. L’exemple `advanced_classes.ia` illustre `super`, les interfaces et les classes abstraites. L’exemple `custom_exceptions.ia` illustre les exceptions personnalisées. L’exemple `dict_comprehension.ia` illustre les comprehensions de dictionnaires. L’exemple `sandbox.ia` illustre le mode restreint avec le module fichiers. L’exemple `debugger.ia` illustre l’exécution pas à pas avec le débogueur.
+L’exemple `sum.ia` demande deux entiers au clavier et affiche leur somme. L’exemple `module_demo.ia` illustre les imports, les exports et les fonctions mathématiques. Les exemples `collections.ia`, `iterators.ia` et `for_in.ia` illustrent les collections, les chaînes et l’itération. L’exemple `type_annotations.ia` illustre les annotations de types. L’exemple `sets_tuples.ia` illustre les tuples et les sets. L’exemple `generators.ia` illustre les generators paresseux avec `yield`. L’exemple `stdlib.ia` illustre les modules standard. L’exemple `math_module.ia` illustre les constantes et les fonctions du module `math`. L’exemple `advanced_classes.ia` illustre `super`, les interfaces et les classes abstraites. L’exemple `custom_exceptions.ia` illustre les exceptions personnalisées. L’exemple `dict_comprehension.ia` illustre les comprehensions de dictionnaires. L’exemple `sandbox.ia` illustre le mode restreint avec le module fichiers. L’exemple `debugger.ia` illustre l’exécution pas à pas avec le débogueur. L’exemple `vm.ia` illustre la compilation et l’exécution bytecode.
 
 ### Vérification statique des types
 
@@ -72,6 +74,15 @@ PYTHONPATH=src python3 -m ia --debug examples/debugger.ia
 ```
 
 Le mode `--debug` s’arrête avant la première instruction. Les commandes `break`, `clear`, `step`, `next`, `continue`, `info`, `bt`, `list` et `quit` permettent de poser des points d’arrêt, d’avancer dans le code, d’inspecter les variables et d’afficher la pile d’appels. Les messages du débogueur sont écrits sur `stderr`. Consultez le [guide du débogueur](docs/debugger.md) pour le détail des commandes.
+
+### Compilateur et VM progressifs
+
+```bash
+PYTHONPATH=src python3 -m ia --compile examples/vm.ia
+PYTHONPATH=src python3 -m ia --vm examples/vm.ia
+```
+
+`--compile` affiche le bytecode ; `--vm` compile puis exécute le programme avec la VM Ia. Cette première VM prend en charge les variables, expressions, tableaux, tuples, dictionnaires, conditions, boucles, fonctions, fermetures et plusieurs builtin essentiels. Les imports, classes, exceptions, generators, `for...in`, sets et annotations de types sont encore refusés explicitement. Consultez le [guide de la VM](docs/vm.md) pour la liste exacte du sous-ensemble.
 
 ### Mode restreint `--sandbox`
 
