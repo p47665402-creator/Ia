@@ -29,6 +29,8 @@ jobs:
         run: PYTHONPATH=src python3 -m unittest discover -s tests -v
       - name: Compile Python sources
         run: PYTHONPATH=src python3 -m compileall -q src examples
+      - name: Check type annotations example
+        run: PYTHONPATH=src python3 -m ia --check examples/type_annotations.ia
       - name: Run general language example
         run: PYTHONPATH=src python3 -m ia examples/general.ia
       - name: Run extended language example
