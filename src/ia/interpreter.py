@@ -1,10 +1,16 @@
 from __future__ import annotations
 
+import json as pyjson
 import math as pymath
 import queue
+import re as pyre
 import sys
 import threading
 from dataclasses import dataclass, fields, is_dataclass
+from datetime import date as pydate
+from datetime import datetime as pydatetime
+from datetime import timedelta as pytimedelta
+from datetime import timezone as pytimezone
 from pathlib import Path
 from typing import Any, Callable, TextIO
 
@@ -179,6 +185,7 @@ class Interpreter:
         self.root_dir = Path(root_dir).resolve() if root_dir is not None else self.initial_base_dir
         self.base_dir = self.initial_base_dir
         self.module_cache: dict[Path, dict[str, Any]] = {}
+        self.standard_module_cache: dict[str, dict[str, Any]] = {}
         self.loading_modules: set[Path] = set()
         self.export_stack: list[set[str]] = []
         self.globals = Environment()
@@ -211,6 +218,7 @@ class Interpreter:
         self.loop_depth = 0
         self.base_dir = self.initial_base_dir
         self.module_cache = {}
+        self.standard_module_cache = {}
         self.loading_modules = set()
         self.export_stack = []
         self._install_builtins()
@@ -666,6 +674,8 @@ class Interpreter:
         raise IaRuntimeError("Expression inconnue")
 
     def _load_module(self, import_path: str, line: int) -> dict[str, Any]:
+        if import_path in {"json", "files", "regex", "dates"}:
+            return self._load_standard_module(import_path)
         candidate = (self.base_dir / import_path).resolve()
         try:
             candidate.relative_to(self.root_dir)
@@ -708,6 +718,39 @@ class Interpreter:
             exports[name] = module_environment.values[name]
         self.module_cache[candidate] = exports
         return exports
+
+    def _load_standard_module(self, name: str) -> dict[str, Any]:
+        if name in self.standard_module_cache:
+            return self.standard_module_cache[name]
+        if name == "json":
+            module = {
+                "parse": Builtin("json.parse", self._builtin_json_parse),
+                "stringify": Builtin("json.stringify", self._builtin_json_stringify),
+            }
+        elif name == "files":
+            module = {
+                "read": Builtin("files.read", self._builtin_files_read),
+                "write": Builtin("files.write", self._builtin_files_write),
+                "exists": Builtin("files.exists", self._builtin_files_exists),
+            }
+        elif name == "regex":
+            module = {
+                "match": Builtin("regex.match", self._builtin_regex_match),
+                "search": Builtin("regex.search", self._builtin_regex_search),
+                "replace": Builtin("regex.replace", self._builtin_regex_replace),
+                "split": Builtin("regex.split", self._builtin_regex_split),
+            }
+        elif name == "dates":
+            module = {
+                "now": Builtin("dates.now", self._builtin_dates_now),
+                "today": Builtin("dates.today", self._builtin_dates_today),
+                "parse": Builtin("dates.parse", self._builtin_dates_parse),
+                "add_days": Builtin("dates.add_days", self._builtin_dates_add_days),
+            }
+        else:
+            raise IaRuntimeError(f"Module standard inconnu '{name}'")
+        self.standard_module_cache[name] = module
+        return module
 
     def _comprehension(
         self, expression: nodes.ComprehensionExpression, environment: Environment
@@ -1382,6 +1425,172 @@ class Interpreter:
             raise IaRuntimeError(f"'close' attend un générateur (ligne {line})")
         generator.close()
         return None
+
+    def _json_compatible(self, value: Any, line: int) -> Any:
+        if value is None or isinstance(value, (str, int, float, bool)):
+            return value
+        if isinstance(value, (list, tuple)):
+            return [self._json_compatible(item, line) for item in value]
+        if isinstance(value, SetValue):
+            return [self._json_compatible(item, line) for item in value.values]
+        if isinstance(value, dict):
+            result = {}
+            for key, item in value.items():
+                if not isinstance(key, str):
+                    raise IaRuntimeError(
+                        f"Les clés JSON doivent être des chaînes (ligne {line})"
+                    )
+                result[key] = self._json_compatible(item, line)
+            return result
+        raise IaRuntimeError(f"Valeur non convertible en JSON (ligne {line})")
+
+    def _builtin_json_parse(self, arguments: list[Any], line: int) -> Any:
+        self._arity("json.parse", arguments, line, 1)
+        text = arguments[0]
+        self._require_string(text, "json.parse", line)
+        try:
+            return pyjson.loads(text)
+        except (TypeError, ValueError) as error:
+            raise IaRuntimeError(f"JSON invalide (ligne {line})") from error
+
+    def _builtin_json_stringify(self, arguments: list[Any], line: int) -> str:
+        self._arity("json.stringify", arguments, line, 1)
+        value = self._json_compatible(arguments[0], line)
+        try:
+            return pyjson.dumps(
+                value,
+                ensure_ascii=False,
+                separators=(",", ":"),
+                allow_nan=False,
+            )
+        except (TypeError, ValueError) as error:
+            raise IaRuntimeError(f"Conversion JSON impossible (ligne {line})") from error
+
+    def _project_path(self, value: Any, name: str, line: int) -> Path:
+        self._require_string(value, name, line)
+        candidate = (self.root_dir / value).resolve()
+        try:
+            candidate.relative_to(self.root_dir)
+        except ValueError as error:
+            raise IaRuntimeError(
+                f"Le chemin '{value}' est hors du projet (ligne {line})"
+            ) from error
+        return candidate
+
+    def _builtin_files_read(self, arguments: list[Any], line: int) -> str:
+        self._arity("files.read", arguments, line, 1)
+        path = self._project_path(arguments[0], "files.read", line)
+        try:
+            return path.read_text(encoding="utf-8")
+        except OSError as error:
+            raise IaRuntimeError(
+                f"Impossible de lire le fichier (ligne {line})"
+            ) from error
+
+    def _builtin_files_write(self, arguments: list[Any], line: int) -> None:
+        self._arity("files.write", arguments, line, 2)
+        path = self._project_path(arguments[0], "files.write", line)
+        content = arguments[1]
+        self._require_string(content, "files.write", line)
+        try:
+            path.write_text(content, encoding="utf-8")
+        except OSError as error:
+            raise IaRuntimeError(
+                f"Impossible d’écrire le fichier (ligne {line})"
+            ) from error
+        return None
+
+    def _builtin_files_exists(self, arguments: list[Any], line: int) -> bool:
+        self._arity("files.exists", arguments, line, 1)
+        path = self._project_path(arguments[0], "files.exists", line)
+        try:
+            return path.exists()
+        except OSError as error:
+            raise IaRuntimeError(
+                f"Impossible de vérifier le fichier (ligne {line})"
+            ) from error
+
+    def _compile_regex(self, value: Any, name: str, line: int) -> pyre.Pattern:
+        self._require_string(value, name, line)
+        try:
+            return pyre.compile(value)
+        except pyre.error as error:
+            raise IaRuntimeError(
+                f"Expression régulière invalide (ligne {line})"
+            ) from error
+
+    def _builtin_regex_match(self, arguments: list[Any], line: int) -> bool:
+        self._arity("regex.match", arguments, line, 2)
+        pattern = self._compile_regex(arguments[0], "regex.match", line)
+        text = arguments[1]
+        self._require_string(text, "regex.match", line)
+        return pattern.match(text) is not None
+
+    def _builtin_regex_search(self, arguments: list[Any], line: int) -> str | None:
+        self._arity("regex.search", arguments, line, 2)
+        pattern = self._compile_regex(arguments[0], "regex.search", line)
+        text = arguments[1]
+        self._require_string(text, "regex.search", line)
+        match = pattern.search(text)
+        return match.group(0) if match is not None else None
+
+    def _builtin_regex_replace(self, arguments: list[Any], line: int) -> str:
+        self._arity("regex.replace", arguments, line, 3)
+        pattern = self._compile_regex(arguments[0], "regex.replace", line)
+        text = arguments[1]
+        replacement = arguments[2]
+        self._require_string(text, "regex.replace", line)
+        self._require_string(replacement, "regex.replace", line)
+        try:
+            return pattern.sub(replacement, text)
+        except pyre.error as error:
+            raise IaRuntimeError(
+                f"Remplacement regex invalide (ligne {line})"
+            ) from error
+
+    def _builtin_regex_split(self, arguments: list[Any], line: int) -> list[str]:
+        self._arity("regex.split", arguments, line, 2)
+        pattern = self._compile_regex(arguments[0], "regex.split", line)
+        text = arguments[1]
+        self._require_string(text, "regex.split", line)
+        return pattern.split(text)
+
+    def _builtin_dates_now(self, arguments: list[Any], line: int) -> str:
+        self._arity("dates.now", arguments, line, 0)
+        return pydatetime.now(pytimezone.utc).isoformat(timespec="seconds")
+
+    def _builtin_dates_today(self, arguments: list[Any], line: int) -> str:
+        self._arity("dates.today", arguments, line, 0)
+        return pydatetime.now(pytimezone.utc).date().isoformat()
+
+    def _builtin_dates_parse(self, arguments: list[Any], line: int) -> dict[str, int]:
+        self._arity("dates.parse", arguments, line, 1)
+        text = arguments[0]
+        self._require_string(text, "dates.parse", line)
+        try:
+            value = pydatetime.fromisoformat(text.replace("Z", "+00:00"))
+        except ValueError as error:
+            raise IaRuntimeError(f"Date invalide (ligne {line})") from error
+        return {
+            "year": value.year,
+            "month": value.month,
+            "day": value.day,
+            "hour": value.hour,
+            "minute": value.minute,
+            "second": value.second,
+        }
+
+    def _builtin_dates_add_days(self, arguments: list[Any], line: int) -> str:
+        self._arity("dates.add_days", arguments, line, 2)
+        text = arguments[0]
+        days = arguments[1]
+        self._require_string(text, "dates.add_days", line)
+        self._require_integer(days, line)
+        try:
+            value = pydate.fromisoformat(text)
+            return (value + pytimedelta(days=days)).isoformat()
+        except (ValueError, OverflowError) as error:
+            raise IaRuntimeError(f"Date invalide (ligne {line})") from error
 
     def _builtin_str(self, arguments: list[Any], line: int) -> str:
         self._arity("str", arguments, line, 1)
