@@ -48,6 +48,7 @@ python -m ia examples/extended.ia
 python -m ia examples/module_demo.ia
 python -m ia examples/collections.ia
 python -m ia examples/iterators.ia
+python -m ia examples/for_in.ia
 ```
 
 ## Programme interactif de somme
@@ -68,6 +69,7 @@ python -m unittest discover -s tests -p 'test_modules.py' -v
 python -m unittest discover -s tests -p 'test_math.py' -v
 python -m unittest discover -s tests -p 'test_collections.py' -v
 python -m unittest discover -s tests -p 'test_iterators.py' -v
+python -m unittest discover -s tests -p 'test_for_in.py' -v
 ```
 
 Les tests d’exécution native sont réservés à Linux x86-64.

@@ -133,8 +133,12 @@ class Parser:
         body = self._statement()
         return nodes.WhileStatement(condition, body, keyword.line)
 
-    def _for(self, keyword: Token) -> nodes.ForStatement:
+    def _for(self, keyword: Token) -> nodes.ForStatement | nodes.ForInStatement:
         self._consume("LPAREN", "'(' attendu après 'for'")
+        if self._check("LET") and self._check_ahead(2, "IN"):
+            return self._for_in(keyword, True)
+        if self._check("IDENT") and self._check_ahead(1, "IN"):
+            return self._for_in(keyword, False)
         if self._match("SEMICOLON"):
             initializer = None
         elif self._match("LET"):
@@ -160,6 +164,18 @@ class Parser:
         body = self._statement()
         return nodes.ForStatement(
             initializer, condition, increment, body, keyword.line
+        )
+
+    def _for_in(self, keyword: Token, declare: bool) -> nodes.ForInStatement:
+        if declare:
+            self._advance()
+        name = self._consume("IDENT", "Nom de variable d’itération attendu")
+        self._consume("IN", "'in' attendu dans la boucle")
+        iterable = self._expression()
+        self._consume("RPAREN", "')' attendu après l’itérable")
+        body = self._statement()
+        return nodes.ForInStatement(
+            name.value, iterable, body, declare, keyword.line
         )
 
     def _try(self, keyword: Token) -> nodes.TryStatement:
@@ -422,6 +438,10 @@ class Parser:
         if self._at_end():
             return token_type == "EOF"
         return self._peek().type == token_type
+
+    def _check_ahead(self, offset: int, token_type: str) -> bool:
+        index = self.current + offset
+        return index < len(self.tokens) and self.tokens[index].type == token_type
 
     def _advance(self) -> Token:
         if not self._at_end():
