@@ -55,6 +55,7 @@ class Function:
     closure: Environment
     parameter_types: tuple[str | None, ...] = ()
     return_type: str | None = None
+    owner: ClassValue | None = None
 
 
 @dataclass
@@ -68,12 +69,27 @@ class ClassValue:
     name: str
     superclass: ClassValue | None
     methods: dict[str, Function]
+    is_abstract: bool = False
+    interfaces: tuple[InterfaceValue, ...] = ()
+    abstract_methods: tuple[str, ...] = ()
+
+
+@dataclass
+class InterfaceValue:
+    name: str
+    methods: dict[str, nodes.MethodSignature]
 
 
 @dataclass
 class Instance:
     klass: ClassValue
     fields: dict[str, Any]
+
+
+@dataclass
+class SuperValue:
+    instance: Instance
+    owner: ClassValue
 
 
 @dataclass
@@ -156,6 +172,10 @@ def format_value(value: Any) -> str:
         return f"<builtin {value.name}>"
     if isinstance(value, ClassValue):
         return f"<class {value.name}>"
+    if isinstance(value, InterfaceValue):
+        return f"<interface {value.name}>"
+    if isinstance(value, SuperValue):
+        return f"<super {value.owner.name}>"
     if isinstance(value, Instance):
         return f"<{value.klass.name} instance>"
     if isinstance(value, BoundMethod):
@@ -312,6 +332,15 @@ class Interpreter:
                 ),
             )
             return
+        if isinstance(statement, nodes.InterfaceDeclaration):
+            environment.define(
+                statement.name,
+                InterfaceValue(
+                    statement.name,
+                    {method.name: method for method in statement.methods},
+                ),
+            )
+            return
         if isinstance(statement, nodes.ClassDeclaration):
             superclass = None
             if statement.superclass is not None:
@@ -320,6 +349,14 @@ class Interpreter:
                     raise IaRuntimeError(
                         f"La superclasse doit être une classe (ligne {statement.line})"
                     )
+            interfaces = list(superclass.interfaces) if superclass is not None else []
+            for expression in statement.interfaces:
+                interface = self._evaluate(expression, environment)
+                if not isinstance(interface, InterfaceValue):
+                    raise IaRuntimeError(
+                        f"L’interface attendue est invalide (ligne {statement.line})"
+                    )
+                interfaces.append(interface)
             methods = {
                 method.name: Function(
                     method.name,
@@ -331,10 +368,35 @@ class Interpreter:
                 )
                 for method in statement.methods
             }
-            environment.define(
+            signature_names = {signature.name for signature in statement.signatures}
+            if signature_names.intersection(methods):
+                raise IaRuntimeError(
+                    f"Méthode définie plusieurs fois (ligne {statement.line})"
+                )
+            klass = ClassValue(
                 statement.name,
-                ClassValue(statement.name, superclass, methods),
+                superclass,
+                methods,
+                statement.is_abstract,
+                tuple(interfaces),
             )
+            for method in methods.values():
+                method.owner = klass
+            abstract_names = signature_names
+            if superclass is not None:
+                abstract_names.update(superclass.abstract_methods)
+            abstract_names.difference_update(methods.keys())
+            klass.abstract_methods = tuple(sorted(abstract_names))
+            if not statement.is_abstract and klass.abstract_methods:
+                raise IaRuntimeError(
+                    f"La classe '{klass.name}' doit implémenter "
+                    f"{', '.join(klass.abstract_methods)} (ligne {statement.line})"
+                )
+            for interface in interfaces:
+                self._validate_interface(
+                    klass, interface, statement.line, statement.is_abstract
+                )
+            environment.define(statement.name, klass)
             return
         if isinstance(statement, nodes.ExportStatement):
             if not self.export_stack:
@@ -472,6 +534,11 @@ class Interpreter:
                 raise IaRuntimeError(
                     f"Type incompatible: attendu 'class', obtenu '{self._type_name(value)}' (ligne {line})"
                 )
+        elif type_name == "interface":
+            if not isinstance(value, InterfaceValue):
+                raise IaRuntimeError(
+                    f"Type incompatible: attendu 'interface', obtenu '{self._type_name(value)}' (ligne {line})"
+                )
         elif type_name == "object":
             if not isinstance(value, Instance):
                 raise IaRuntimeError(
@@ -505,6 +572,10 @@ class Interpreter:
             return "dictionary"
         if isinstance(value, ClassValue):
             return "class"
+        if isinstance(value, InterfaceValue):
+            return "interface"
+        if isinstance(value, SuperValue):
+            return "super"
         if isinstance(value, Instance):
             return "object"
         if isinstance(value, (Function, Builtin, BoundMethod)):
@@ -615,6 +686,8 @@ class Interpreter:
             return expression.value
         if isinstance(expression, nodes.Variable):
             return environment.get(expression.name, expression.line)
+        if isinstance(expression, nodes.SuperExpression):
+            return self._super(expression, environment)
         if isinstance(expression, nodes.ImportExpression):
             return self._load_module(expression.path, expression.line)
         if isinstance(expression, nodes.ArrayLiteral):
@@ -779,7 +852,35 @@ class Interpreter:
             result.append(self._evaluate(expression.value, iteration_environment))
         return result
 
+    def _super(
+        self, expression: nodes.SuperExpression, environment: Environment
+    ) -> SuperValue:
+        try:
+            owner = environment.get("__owner", expression.line)
+            instance = environment.get("this", expression.line)
+        except IaRuntimeError as error:
+            raise IaRuntimeError(
+                f"'super' hors d’une méthode (ligne {expression.line})"
+            ) from error
+        if (
+            not isinstance(owner, ClassValue)
+            or not isinstance(instance, Instance)
+            or owner.superclass is None
+        ):
+            raise IaRuntimeError(
+                f"'super' sans superclasse (ligne {expression.line})"
+            )
+        return SuperValue(instance, owner)
+
     def _get_property(self, object_value: Any, name: str, line: int) -> Any:
+        if isinstance(object_value, SuperValue):
+            parent = object_value.owner.superclass
+            method = self._find_method(parent, name) if parent is not None else None
+            if method is None:
+                raise IaRuntimeError(
+                    f"Méthode super '{name}' introuvable (ligne {line})"
+                )
+            return BoundMethod(object_value.instance, method)
         if isinstance(object_value, Instance):
             if name in object_value.fields:
                 return object_value.fields[name]
@@ -818,9 +919,35 @@ class Interpreter:
             current = current.superclass
         return None
 
+    def _validate_interface(
+        self,
+        klass: ClassValue,
+        interface: InterfaceValue,
+        line: int,
+        allow_missing: bool,
+    ) -> None:
+        for name, signature in interface.methods.items():
+            method = self._find_method(klass, name)
+            if method is None:
+                if allow_missing:
+                    continue
+                raise IaRuntimeError(
+                    f"La classe '{klass.name}' n’implémente pas '{name}' "
+                    f"de l’interface '{interface.name}' (ligne {line})"
+                )
+            if len(method.parameters) != len(signature.parameters):
+                raise IaRuntimeError(
+                    f"Signature incompatible pour '{name}' dans '{klass.name}' "
+                    f"(ligne {line})"
+                )
+
     def _construct(
         self, klass: ClassValue, arguments: list[Any], line: int
     ) -> Instance:
+        if klass.is_abstract or klass.abstract_methods:
+            raise IaRuntimeError(
+                f"La classe abstraite '{klass.name}' ne peut pas être instanciée (ligne {line})"
+            )
         instance = Instance(klass, {})
         initializer = self._find_method(klass, "init")
         if initializer is None:
@@ -829,7 +956,9 @@ class Interpreter:
                     f"La classe '{klass.name}' n’a pas de constructeur (ligne {line})"
                 )
             return instance
-        self._invoke_function(initializer, arguments, line, instance)
+        self._invoke_function(
+            initializer, arguments, line, instance, initializer.owner
+        )
         return instance
 
     def _contains_yield(self, node: Any) -> bool:
@@ -851,6 +980,7 @@ class Interpreter:
         arguments: list[Any],
         line: int,
         instance: Instance | None = None,
+        owner: ClassValue | None = None,
     ) -> Any:
         if len(arguments) != len(function.parameters):
             raise IaRuntimeError(
@@ -865,6 +995,8 @@ class Interpreter:
         local = Environment(function.closure)
         if instance is not None:
             local.define("this", instance)
+        if owner is not None:
+            local.define("__owner", owner)
         for name, value in zip(function.parameters, arguments):
             local.define(name, value)
         previous_loop_depth = self.loop_depth
@@ -947,13 +1079,36 @@ class Interpreter:
             return callee.function(arguments, line)
         if isinstance(callee, ClassValue):
             return self._construct(callee, arguments, line)
+        if isinstance(callee, SuperValue):
+            return self._invoke_super_constructor(callee, arguments, line)
         if isinstance(callee, BoundMethod):
             return self._invoke_function(
-                callee.function, arguments, line, callee.instance
+                callee.function,
+                arguments,
+                line,
+                callee.instance,
+                callee.function.owner,
             )
         if isinstance(callee, Function):
             return self._invoke_function(callee, arguments, line)
         raise IaRuntimeError(f"Appel non callable (ligne {line})")
+
+    def _invoke_super_constructor(
+        self, callee: SuperValue, arguments: list[Any], line: int
+    ) -> Any:
+        parent = callee.owner.superclass
+        if parent is None:
+            raise IaRuntimeError(f"Pas de superclasse à appeler (ligne {line})")
+        initializer = self._find_method(parent, "init")
+        if initializer is None:
+            if arguments:
+                raise IaRuntimeError(
+                    f"La superclasse '{parent.name}' n’a pas de constructeur (ligne {line})"
+                )
+            return None
+        return self._invoke_function(
+            initializer, arguments, line, callee.instance, initializer.owner
+        )
 
     def _call(
         self, expression: nodes.CallExpression, environment: Environment
@@ -1045,6 +1200,8 @@ class Interpreter:
             Instance,
             BoundMethod,
             GeneratorValue,
+            InterfaceValue,
+            SuperValue,
         )
         if isinstance(left, identity_types) or isinstance(right, identity_types):
             return left is right
@@ -1663,6 +1820,10 @@ class Interpreter:
             return "dictionary"
         if isinstance(value, ClassValue):
             return "class"
+        if isinstance(value, InterfaceValue):
+            return "interface"
+        if isinstance(value, SuperValue):
+            return "super"
         if isinstance(value, Instance):
             return "object"
         if isinstance(value, BoundMethod):
@@ -1751,6 +1912,8 @@ class GeneratorValue:
             local = Environment(self.function.closure)
             if self.instance is not None:
                 local.define("this", self.instance)
+            if self.function.owner is not None:
+                local.define("__owner", self.function.owner)
             for name, value in zip(self.function.parameters, self.arguments):
                 local.define(name, value)
             self.interpreter.function_depth += 1

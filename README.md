@@ -31,9 +31,10 @@ PYTHONPATH=src python3 -m ia examples/type_annotations.ia
 PYTHONPATH=src python3 -m ia examples/sets_tuples.ia
 PYTHONPATH=src python3 -m ia examples/generators.ia
 PYTHONPATH=src python3 -m ia examples/stdlib.ia
+PYTHONPATH=src python3 -m ia examples/advanced_classes.ia
 ```
 
-L’exemple `sum.ia` demande deux entiers au clavier et affiche leur somme. L’exemple `module_demo.ia` illustre les imports, les exports et les fonctions mathématiques. Les exemples `collections.ia`, `iterators.ia` et `for_in.ia` illustrent les collections, les chaînes et l’itération. L’exemple `type_annotations.ia` illustre les annotations de types. L’exemple `sets_tuples.ia` illustre les tuples et les sets. L’exemple `generators.ia` illustre les generators paresseux avec `yield`. L’exemple `stdlib.ia` illustre les modules standard.
+L’exemple `sum.ia` demande deux entiers au clavier et affiche leur somme. L’exemple `module_demo.ia` illustre les imports, les exports et les fonctions mathématiques. Les exemples `collections.ia`, `iterators.ia` et `for_in.ia` illustrent les collections, les chaînes et l’itération. L’exemple `type_annotations.ia` illustre les annotations de types. L’exemple `sets_tuples.ia` illustre les tuples et les sets. L’exemple `generators.ia` illustre les generators paresseux avec `yield`. L’exemple `stdlib.ia` illustre les modules standard. L’exemple `advanced_classes.ia` illustre `super`, les interfaces et les classes abstraites.
 
 ### Fonctionnalités disponibles
 
@@ -41,6 +42,7 @@ L’exemple `sum.ia` demande deux entiers au clavier et affiche leur somme. L’
 - annotations de types optionnelles pour les variables, paramètres et types de retour (`let x: int = 5;`, `fn foo(a: int): string`) ;
 - fonctions, paramètres, retour, récursion, closures et fonctions anonymes ;
 - classes, constructeurs `init`, méthodes, propriétés, `this` et héritage avec `extends` ;
+- `super`, interfaces avec `implements` et classes abstraites avec signatures de méthodes ;
 - modules avec `import` et `export`, imports relatifs limités à la racine du projet, cache et détection des cycles ;
 - exceptions avec `try`, `catch`, `finally` et `throw` ;
 - compréhensions de tableaux avec filtre optionnel ;

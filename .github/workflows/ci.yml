@@ -47,6 +47,8 @@ jobs:
         run: PYTHONPATH=src python3 -m ia examples/generators.ia
       - name: Run standard library example
         run: PYTHONPATH=src python3 -m ia examples/stdlib.ia
+      - name: Run advanced classes example
+        run: PYTHONPATH=src python3 -m ia examples/advanced_classes.ia
       - name: Run interactive sum example
         run: printf '12\n8\n' | PYTHONPATH=src python3 -m ia examples/sum.ia
       - name: Run native example

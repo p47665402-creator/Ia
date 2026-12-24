@@ -1,0 +1,33 @@
+interface Named {
+  fn name(): string;
+}
+
+abstract class Base {
+  fn name(): string;
+
+  fn init(name) {
+    this._name = name;
+  }
+
+  fn greet() {
+    return "Bonjour";
+  }
+}
+
+class Person extends Base implements Named {
+  fn init(name) {
+    super(name);
+  }
+
+  fn name(): string {
+    return this._name;
+  }
+
+  fn greet() {
+    return super.greet() + " " + this.name();
+  }
+}
+
+let person = Person("Ia");
+print person.greet();
+print type(Named);

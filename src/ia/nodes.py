@@ -25,6 +25,11 @@ class Variable(Expression):
 
 
 @dataclass(frozen=True)
+class SuperExpression(Expression):
+    line: int
+
+
+@dataclass(frozen=True)
 class ArrayLiteral(Expression):
     items: tuple[Expression, ...]
     line: int
@@ -152,16 +157,35 @@ class FunctionDeclaration(Statement):
 
 
 @dataclass(frozen=True)
+class MethodSignature(Statement):
+    name: str
+    parameters: tuple[str, ...]
+    parameter_types: tuple[str | None, ...]
+    return_type: str | None
+    line: int
+
+
+@dataclass(frozen=True)
 class ClassDeclaration(Statement):
     name: str
     superclass: Expression | None
     methods: tuple[FunctionDeclaration, ...]
     line: int
+    interfaces: tuple[Expression, ...] = ()
+    is_abstract: bool = False
+    signatures: tuple[MethodSignature, ...] = ()
+
+
+@dataclass(frozen=True)
+class InterfaceDeclaration(Statement):
+    name: str
+    methods: tuple[MethodSignature, ...]
+    line: int
 
 
 @dataclass(frozen=True)
 class ExportStatement(Statement):
-    declaration: LetStatement | FunctionDeclaration | ClassDeclaration
+    declaration: LetStatement | FunctionDeclaration | ClassDeclaration | InterfaceDeclaration
     line: int
 
 

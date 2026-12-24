@@ -21,6 +21,12 @@ class Parser:
             return self._function(self._previous())
         if self._match("EXPORT"):
             return self._export(self._previous())
+        if self._match("ABSTRACT"):
+            keyword = self._previous()
+            self._consume("CLASS", "'class' attendu après 'abstract'")
+            return self._class(keyword, True)
+        if self._match("INTERFACE"):
+            return self._interface(self._previous())
         if self._match("CLASS"):
             return self._class(self._previous())
         if self._match("IF"):
@@ -105,7 +111,7 @@ class Parser:
         declaration = self._statement()
         if not isinstance(
             declaration,
-            (nodes.LetStatement, nodes.FunctionDeclaration, nodes.ClassDeclaration),
+            (nodes.LetStatement, nodes.FunctionDeclaration, nodes.ClassDeclaration, nodes.InterfaceDeclaration),
         ):
             raise self._error(keyword, "Seules les déclarations peuvent être exportées")
         return nodes.ExportStatement(declaration, keyword.line)
@@ -122,20 +128,79 @@ class Parser:
             parameters, body, keyword.line, parameter_types, return_type
         )
 
-    def _class(self, keyword: Token) -> nodes.ClassDeclaration:
+    def _class(
+        self, keyword: Token, is_abstract: bool = False
+    ) -> nodes.ClassDeclaration:
         name = self._consume("IDENT", "Nom de classe attendu")
         superclass = None
-        if self._match("EXTENDS"):
-            superclass = self._expression()
+        interfaces = []
+        while True:
+            if self._match("EXTENDS"):
+                if superclass is not None:
+                    raise self._error(keyword, "Superclasse définie plusieurs fois")
+                superclass = self._expression()
+                continue
+            if self._match("IMPLEMENTS"):
+                interfaces.append(self._expression())
+                while self._match("COMMA"):
+                    interfaces.append(self._expression())
+                continue
+            break
         self._consume("LBRACE", "'{' attendu avant le corps de la classe")
         methods = []
+        signatures = []
         while not self._check("RBRACE"):
             if not self._match("FN"):
                 raise self._error(self._peek(), "Méthode de classe attendue")
-            methods.append(self._function(self._previous()))
+            declaration = self._class_method(self._previous())
+            if isinstance(declaration, nodes.FunctionDeclaration):
+                methods.append(declaration)
+            else:
+                signatures.append(declaration)
         self._consume("RBRACE", "'}' attendu après le corps de la classe")
+        if signatures and not is_abstract:
+            raise self._error(
+                keyword, "Les signatures sont réservées aux classes abstraites"
+            )
         return nodes.ClassDeclaration(
-            name.value, superclass, tuple(methods), keyword.line
+            name.value,
+            superclass,
+            tuple(methods),
+            keyword.line,
+            tuple(interfaces),
+            is_abstract,
+            tuple(signatures),
+        )
+
+    def _interface(self, keyword: Token) -> nodes.InterfaceDeclaration:
+        name = self._consume("IDENT", "Nom d’interface attendu")
+        self._consume("LBRACE", "'{' attendu avant le corps de l’interface")
+        methods = []
+        while not self._check("RBRACE"):
+            if not self._match("FN"):
+                raise self._error(self._peek(), "Signature d’interface attendue")
+            declaration = self._class_method(self._previous())
+            if not isinstance(declaration, nodes.MethodSignature):
+                raise self._error(keyword, "Une interface ne peut pas contenir de corps")
+            methods.append(declaration)
+        self._consume("RBRACE", "'}' attendu après le corps de l’interface")
+        return nodes.InterfaceDeclaration(name.value, tuple(methods), keyword.line)
+
+    def _class_method(self, keyword: Token) -> nodes.FunctionDeclaration | nodes.MethodSignature:
+        name = self._consume("IDENT", "Nom de méthode attendu")
+        parameters, parameter_types = self._parameters()
+        return_type = None
+        if self._match("COLON"):
+            type_token = self._consume("IDENT", "Type de retour attendu après ':'")
+            return_type = type_token.value
+        if self._match("SEMICOLON"):
+            return nodes.MethodSignature(
+                name.value, parameters, parameter_types, return_type, keyword.line
+            )
+        brace = self._consume("LBRACE", "'{' attendu avant le corps de la méthode")
+        body = self._block(brace)
+        return nodes.FunctionDeclaration(
+            name.value, parameters, body, keyword.line, parameter_types, return_type
         )
 
     def _if(self, keyword: Token) -> nodes.IfStatement:
@@ -390,6 +455,9 @@ class Parser:
         if self._match("NONE"):
             token = self._previous()
             return nodes.Literal(None, token.line)
+        if self._match("SUPER"):
+            token = self._previous()
+            return nodes.SuperExpression(token.line)
         if self._match("THIS"):
             token = self._previous()
             return nodes.Variable("this", token.line)
