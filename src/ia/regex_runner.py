@@ -1,16 +1,24 @@
 from __future__ import annotations
 
+import math
 import multiprocessing
 import re
 import sys
 from typing import Any
+
+try:
+    import resource
+except ImportError:
+    resource = None
 
 
 MAX_REGEX_PATTERN_LENGTH = 1024
 MAX_REGEX_TEXT_LENGTH = 65536
 MAX_REGEX_REPLACEMENT_LENGTH = 1024
 MAX_REGEX_OUTPUT_LENGTH = 65536
+MAX_REGEX_SPLIT_ITEMS = 4096
 REGEX_TIMEOUT_SECONDS = 1.0
+_MAX_WORKER_ADDRESS_SPACE = 256 * 1024 * 1024
 
 
 class RegexExecutionError(Exception):
@@ -21,6 +29,42 @@ class RegexTimeoutError(RegexExecutionError):
     pass
 
 
+class RegexResultTooLargeError(RegexExecutionError):
+    pass
+
+
+def _limit_worker_resources() -> None:
+    if resource is None:
+        return
+    limits = (
+        ("RLIMIT_CPU", (1, 1)),
+        (
+            "RLIMIT_AS",
+            (_MAX_WORKER_ADDRESS_SPACE, _MAX_WORKER_ADDRESS_SPACE),
+        ),
+        ("RLIMIT_CORE", (0, 0)),
+    )
+    for name, value in limits:
+        limit = getattr(resource, name, None)
+        if limit is not None:
+            resource.setrlimit(limit, value)
+
+
+def _result_size(operation: str, result: Any) -> int:
+    if operation == "replace":
+        return len(result)
+    if operation == "split":
+        if len(result) > MAX_REGEX_SPLIT_ITEMS:
+            raise RegexResultTooLargeError("Too many regex split items")
+        return len(result) + sum(len(item) for item in result)
+    return 0
+
+
+def _check_result_size(operation: str, result: Any) -> None:
+    if _result_size(operation, result) > MAX_REGEX_OUTPUT_LENGTH:
+        raise RegexResultTooLargeError("Regex result too large")
+
+
 def _worker(
     connection: Any,
     operation: str,
@@ -29,6 +73,7 @@ def _worker(
     replacement: str | None,
 ) -> None:
     try:
+        _limit_worker_resources()
         regex = re.compile(pattern)
         if operation == "match":
             result: Any = regex.match(text) is not None
@@ -39,19 +84,19 @@ def _worker(
             if replacement is None:
                 raise ValueError("Replacement missing")
             if len(text) * len(replacement) > MAX_REGEX_OUTPUT_LENGTH:
-                raise ValueError("Regex result too large")
+                raise RegexResultTooLargeError("Regex result too large")
             result = regex.sub(replacement, text)
         elif operation == "split":
             result = regex.split(text)
         else:
             raise ValueError("Unknown regex operation")
-        if operation == "replace" and len(result) > MAX_REGEX_OUTPUT_LENGTH:
-            raise ValueError("Regex result too large")
-        if operation == "split":
-            size = len(result) + sum(len(item) for item in result)
-            if size > MAX_REGEX_OUTPUT_LENGTH:
-                raise ValueError("Regex result too large")
+        _check_result_size(operation, result)
         connection.send(("ok", result))
+    except RegexResultTooLargeError as error:
+        try:
+            connection.send(("large", str(error)))
+        except Exception:
+            pass
     except Exception as error:
         try:
             connection.send(("error", str(error)))
@@ -61,15 +106,6 @@ def _worker(
         connection.close()
 
 
-def _check_result_size(operation: str, result: Any) -> None:
-    if operation == "replace" and len(result) > MAX_REGEX_OUTPUT_LENGTH:
-        raise RegexExecutionError("Regex result too large")
-    if operation == "split":
-        size = len(result) + sum(len(item) for item in result)
-        if size > MAX_REGEX_OUTPUT_LENGTH:
-            raise RegexExecutionError("Regex result too large")
-
-
 def execute_regex(
     operation: str,
     pattern: str,
@@ -77,14 +113,17 @@ def execute_regex(
     replacement: str | None = None,
     timeout: float = REGEX_TIMEOUT_SECONDS,
 ) -> Any:
-    if timeout <= 0:
-        raise ValueError("Regex timeout must be positive")
+    if not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError("Regex timeout must be positive and finite")
     methods = multiprocessing.get_all_start_methods()
     main_path = getattr(sys.modules.get("__main__"), "__file__", "")
     use_spawn = "spawn" in methods and (
         (main_path and not main_path.startswith("<")) or "fork" not in methods
     )
-    context = multiprocessing.get_context("spawn" if use_spawn else "fork")
+    if use_spawn:
+        context = multiprocessing.get_context("spawn")
+    else:
+        context = multiprocessing.get_context("fork")
     receiver, sender = context.Pipe(duplex=False)
     process = context.Process(
         target=_worker,
@@ -100,9 +139,11 @@ def execute_regex(
             raise RegexTimeoutError("Regex execution timed out")
         try:
             status, payload = receiver.recv()
-        except EOFError as error:
+        except (EOFError, ValueError) as error:
             raise RegexExecutionError("Regex worker stopped unexpectedly") from error
         process.join()
+        if status == "large":
+            raise RegexResultTooLargeError(payload)
         if status == "error":
             raise RegexExecutionError(payload)
         if status != "ok":
