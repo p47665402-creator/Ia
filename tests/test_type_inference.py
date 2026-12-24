@@ -106,6 +106,33 @@ class TypeInferenceTests(unittest.TestCase):
             [],
         )
 
+    def test_class_annotations_accept_subclasses(self):
+        source = """
+            class Person { }
+            class Employee extends Person { }
+            let person: Person = Employee();
+        """
+        self.assertEqual(check(source), [])
+        issues = check(
+            """
+            class Person { }
+            class Employee extends Person { }
+            let employee: Employee = Person();
+            """
+        )
+        self.assertEqual(len(issues), 1)
+        self.assertIn("attendu 'object<Employee>'", issues[0].message)
+
+    def test_missing_non_none_return_is_reported_conservatively(self):
+        issues = check("fn f(): int { let value = 1; }")
+        self.assertEqual(len(issues), 1)
+        self.assertIn("doit retourner 'int'", issues[0].message)
+        self.assertEqual(check("fn f(): none { let value = 1; }"), [])
+        self.assertEqual(check("fn f(): int { if (true) { return 1; } }"), [])
+        issues = check("fn outer(): int { fn inner(): int { return 1; } }")
+        self.assertEqual(len(issues), 1)
+        self.assertIn("outer", issues[0].message)
+
     def test_forward_function_declarations(self):
         self.assertEqual(
             check(

@@ -253,9 +253,13 @@ class TypeChecker:
                 )
             )
         if expected_base == "object":
-            if expected == actual or expected == "object" or actual == "object":
+            if expected == "object" or actual == "object":
                 return True
-            return False
+            expected_class = self._class_from_type(expected)
+            actual_class = self._class_from_type(actual)
+            if expected_class is None or actual_class is None:
+                return expected == actual
+            return self._is_subclass(actual_class, expected_class)
         return expected == actual or (expected == "float" and actual == "int")
 
     @staticmethod
@@ -336,6 +340,17 @@ class TypeChecker:
             return None
         arguments = self._type_arguments(type_name)
         return arguments[0] if arguments else None
+
+    def _is_subclass(self, class_name: str, parent_name: str) -> bool:
+        current: str | None = class_name
+        visited: set[str] = set()
+        while current is not None and current not in visited:
+            if current == parent_name:
+                return True
+            visited.add(current)
+            info = self.classes.get(current)
+            current = info.superclass if info is not None else None
+        return False
 
     def _find_method(self, class_name: str, name: str) -> FunctionSignature | None:
         current: str | None = class_name
@@ -522,6 +537,14 @@ class TypeChecker:
         ]
         return_type = self._annotation(declaration.return_type, declaration.line)
         signature = FunctionSignature(tuple(parameter_types), return_type)
+        if return_type not in {None, "none"} and not self._contains_return(
+            declaration.body
+        ):
+            label = name or class_name or "anonyme"
+            self._issue(
+                declaration.line,
+                f"La fonction '{label}' doit retourner '{return_type}'",
+            )
         if name is not None:
             self._define_function(name, signature)
         previous_loop_depth = self.loop_depth
@@ -824,6 +847,19 @@ class TypeChecker:
         if is_dataclass(node):
             for field in fields(node):
                 if self._contains_yield(getattr(node, field.name)):
+                    return True
+        return False
+
+    def _contains_return(self, node: Any) -> bool:
+        if isinstance(node, nodes.ReturnStatement):
+            return True
+        if isinstance(node, (nodes.FunctionExpression, nodes.FunctionDeclaration)):
+            return False
+        if isinstance(node, (tuple, list)):
+            return any(self._contains_return(item) for item in node)
+        if is_dataclass(node):
+            for field in fields(node):
+                if self._contains_return(getattr(node, field.name)):
                     return True
         return False
 

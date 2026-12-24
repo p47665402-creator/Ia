@@ -53,7 +53,7 @@ Une mini-application console complète est disponible dans [apps/carnet](apps/ca
 PYTHONPATH=src python3 -m ia --check examples/type_annotations.ia
 ```
 
-Le mode `--check` analyse les annotations, les arguments et retours de fonctions, les opérations simples, les comparaisons, les itérables et le contexte de `break`, `continue` et `yield`. Il infère aussi les types des éléments des collections, vérifie les index et clés, contrôle les constructeurs et méthodes héritées, et prend en charge les déclarations anticipées de fonctions. Les valeurs dynamiques inconnues et les collections hétérogènes restent acceptées : il s’agit d’une vérification progressive, pas encore d’un type checker complet.
+Le mode `--check` analyse les annotations, les arguments et retours de fonctions, les opérations simples, les comparaisons, les itérables et le contexte de `break`, `continue` et `yield`. Il infère aussi les types des éléments des collections, vérifie les index et clés, contrôle les constructeurs et méthodes héritées, et prend en charge les déclarations anticipées de fonctions. Il accepte les instances de sous-classes là où une superclasse est attendue et signale les fonctions avec un retour non `none` qui ne contiennent aucun `return` (analyse conservatrice). Les valeurs dynamiques inconnues et les collections hétérogènes restent acceptées : il s’agit d’une vérification progressive, pas encore d’un type checker complet.
 
 ### Lint
 
