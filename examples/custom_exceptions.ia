@@ -1,0 +1,22 @@
+class ValidationError extends Exception {
+}
+
+try {
+  throw ValidationError("champ invalide");
+} catch (error) {
+  print error.message;
+} finally {
+  print "verification terminee";
+}
+
+class MyError extends Exception {
+  fn init(value) {
+    super(value);
+  }
+}
+
+try {
+  throw MyError("erreur personnalisee");
+} catch (error) {
+  print error.message;
+}

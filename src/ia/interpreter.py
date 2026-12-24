@@ -80,6 +80,15 @@ class InterfaceValue:
     methods: dict[str, nodes.MethodSignature]
 
 
+def is_exception_class(klass: ClassValue) -> bool:
+    current: ClassValue | None = klass
+    while current is not None:
+        if current.name == "Exception":
+            return True
+        current = current.superclass
+    return False
+
+
 @dataclass
 class Instance:
     klass: ClassValue
@@ -177,6 +186,11 @@ def format_value(value: Any) -> str:
     if isinstance(value, SuperValue):
         return f"<super {value.owner.name}>"
     if isinstance(value, Instance):
+        if is_exception_class(value.klass):
+            message = value.fields.get("message")
+            if message is not None:
+                return f"{value.klass.name}: {format_value(message)}"
+            return value.klass.name
         return f"<{value.klass.name} instance>"
     if isinstance(value, BoundMethod):
         return f"<method {value.function.name}>"
@@ -209,6 +223,7 @@ class Interpreter:
         self.loading_modules: set[Path] = set()
         self.export_stack: list[set[str]] = []
         self.globals = Environment()
+        self.exception_class = self._create_exception_class()
         self.output: list[str] = []
         self._local = threading.local()
         self.function_depth = 0
@@ -233,6 +248,7 @@ class Interpreter:
 
     def interpret(self, statements: list[nodes.Statement]) -> list[str]:
         self.globals = Environment()
+        self.exception_class = self._create_exception_class()
         self.output = []
         self.function_depth = 0
         self.loop_depth = 0
@@ -250,6 +266,24 @@ class Interpreter:
                 f"Exception non capturée: {format_value(signal.value)}"
             ) from signal
         return list(self.output)
+
+    def _create_exception_class(self) -> ClassValue:
+        assignment = nodes.AssignStatement(
+            nodes.GetPropertyExpression(
+                nodes.Variable("this", 0), "message", 0
+            ),
+            nodes.Variable("message", 0),
+            0,
+        )
+        initializer = Function(
+            "init",
+            ("message",),
+            nodes.BlockStatement((assignment,), 0),
+            self.globals,
+        )
+        klass = ClassValue("Exception", None, {"init": initializer})
+        initializer.owner = klass
+        return klass
 
     def _install_builtins(self, environment: Environment | None = None) -> None:
         builtins = {
@@ -297,6 +331,7 @@ class Interpreter:
         target = self.globals if environment is None else environment
         for name, builtin in builtins.items():
             target.define(name, builtin)
+        target.define("Exception", self.exception_class)
 
     def _execute(self, statement: nodes.Statement, environment: Environment) -> None:
         if isinstance(statement, nodes.LetStatement):
