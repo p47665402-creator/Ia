@@ -4,7 +4,7 @@
 
 Ia est un prototype de langage généraliste avec une syntaxe proche du C. Il permet d’écrire des programmes avec des variables, des fonctions, des classes et leur héritage, des exceptions, des compréhensions, des fonctions anonymes, des conditions, des boucles, des tableaux et des dictionnaires. Un compilateur et une VM couvrent les constructions du langage généraliste, tandis que l’interpréteur reste le mode par défaut.
 
-Consultez [l’architecture du langage](docs/architecture.md) pour le détail des couches, de la runtime commune et des deux moteurs d’exécution.
+Consultez [l’architecture du langage](docs/architecture.md) pour le détail des couches, de la runtime commune et des deux moteurs d’exécution. La grammaire EBNF de référence est disponible dans [docs/grammar.ebnf](docs/grammar.ebnf).
 
 ```ia
 fn add(a, b) {
@@ -247,11 +247,11 @@ PYTHONPATH=src python3 -m unittest discover -s tests -v
 PYTHONPATH=src python3 -m compileall -q src
 ```
 
-Les tests d’exécution sont ignorés sur les plateformes autres que Linux x86-64. Ils vérifient aussi le rejet des instructions inconnues, des appels système interdits, des adresses invalides et des messages invalides.
+Les tests d’exécution sont ignorés sur les plateformes autres que Linux x86-64. Ils vérifient aussi le rejet des instructions inconnues, des appels système interdits, des adresses invalides et des messages invalides. Consultez [la documentation performance et charge](docs/performance.md) pour les benchmarks, le profilage mémoire et les tests de charge.
 
 ## Open source
 
-Le projet est publié sous **licence MIT**. Consultez [LICENSE](LICENSE) pour les conditions d’utilisation, de modification et de redistribution.
+Le projet est publié sous **licence MIT**. Consultez [LICENSE](LICENSE) pour les conditions d’utilisation, de modification et de redistribution, [SECURITY.md](SECURITY.md) pour la divulgation responsable des vulnérabilités et [CHANGELOG.md](CHANGELOG.md) pour l’historique des versions.
 
 ## Contribuer
 

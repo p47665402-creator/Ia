@@ -1,6 +1,6 @@
 # Sécurité de l’exécution Ia
 
-Ce document décrit les mécanismes réellement implémentés. Il ne constitue pas une certification de sécurité.
+Ce document décrit les mécanismes réellement implémentés. Il ne constitue pas une certification de sécurité. Pour signaler une vulnérabilité, consultez [la politique de divulgation](../SECURITY.md).
 
 ## Expressions régulières
 

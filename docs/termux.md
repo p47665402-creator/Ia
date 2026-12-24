@@ -2,8 +2,8 @@
 
 ## Compatibilité
 
-- **Ia généraliste 0.1.0** : compatible avec Termux ARM 32 et 64 bits si Python 3.10 ou supérieur est disponible. L’interpréteur est écrit en Python et ne dépend pas de l’architecture du processeur.
-- **Ia Native 0.1.0** : limité à Linux x86-64. Il ne fonctionne pas sur Termux ARM 32 ou 64 bits.
+- **Ia généraliste 0.2.0** : compatible avec Termux ARM 32 et 64 bits si Python 3.10 ou supérieur est disponible. L’interpréteur est écrit en Python et ne dépend pas de l’architecture du processeur.
+- **Ia Native 0.2.0** : limité à Linux x86-64. Il ne fonctionne pas sur Termux ARM 32 ou 64 bits.
 
 ## Installation
 
