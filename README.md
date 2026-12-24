@@ -76,6 +76,14 @@ PYTHONPATH=src python3 -m compileall -q src
 
 Les tests d’exécution sont ignorés sur les plateformes autres que Linux x86-64. Ils vérifient aussi le rejet des instructions inconnues, des appels système interdits, des adresses invalides et des messages invalides.
 
+## Open source
+
+Ia Native est publié sous **licence MIT**. Consultez [LICENSE](LICENSE) pour les conditions d’utilisation, de modification et de redistribution.
+
+## Contribuer
+
+Vous pouvez utiliser le projet comme base de vos propres expériences et proposer des améliorations. Consultez [CONTRIBUTING.md](CONTRIBUTING.md) pour les prérequis, les tests et les règles de contribution.
+
 ## Limites
 
 Ce projet est une démonstration de chaîne native sûre, pas un langage généraliste prêt pour la production. Il ne fournit ni réseau, ni système de fichiers, ni exécution arbitraire. Ne contournez jamais la validation et n’élargissez la liste seccomp sans une nouvelle analyse de sécurité.
