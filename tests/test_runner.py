@@ -1,17 +1,14 @@
-import platform
 import unittest
+from unittest import mock
 
 from ia_native.api import execute_generated_code
-from ia_native.errors import ProgramValidationError
+from ia_native.errors import ProgramValidationError, RunnerError
 from ia_native.generator import generate_program
-from ia_native.runner import run_validated
-from ia_native.validator import ValidatedProgram
+from ia_native.runner import is_native_supported, run_validated
+from ia_native.validator import ValidatedProgram, validate_program
 
 
-@unittest.skipUnless(
-    platform.system() == "Linux" and platform.machine() == "x86_64",
-    "nécessite Linux x86-64",
-)
+@unittest.skipUnless(is_native_supported(), "nécessite Linux x86-64")
 class RunnerTests(unittest.TestCase):
     def test_executes_validated_hello_program(self):
         result = execute_generated_code(
@@ -43,6 +40,20 @@ class RunnerTests(unittest.TestCase):
         forged = ValidatedProgram(b"\x90", (), 0, 0)
         with self.assertRaises(ProgramValidationError):
             run_validated(forged)
+
+
+class NativePortabilityTests(unittest.TestCase):
+    def test_unsupported_platform_has_a_controlled_error(self):
+        program = validate_program(generate_program([]))
+        with mock.patch("ia_native.runner.platform.system", return_value="Darwin"):
+            with self.assertRaises(RunnerError):
+                run_validated(program)
+
+    def test_nonpositive_timeout_is_checked_before_platform(self):
+        program = validate_program(generate_program([]))
+        with mock.patch("ia_native.runner.platform.system", return_value="Darwin"):
+            with self.assertRaisesRegex(RunnerError, "délai"):
+                run_validated(program, timeout=0)
 
 
 if __name__ == "__main__":

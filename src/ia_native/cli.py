@@ -9,9 +9,14 @@ from .validator import validate_program
 
 
 def main(argv: list[str] | None = None) -> int:
+    from . import __version__
+
     parser = argparse.ArgumentParser(
         prog="ia-native",
         description="Génère, valide et exécute du code machine x86-64 très restreint.",
+    )
+    parser.add_argument(
+        "--version", action="version", version=f"%(prog)s {__version__}"
     )
     commands = parser.add_subparsers(dest="command", required=True)
 

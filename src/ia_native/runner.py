@@ -171,10 +171,17 @@ def _jump(code: int, value: int, jt: int, jf: int) -> _SockFilter:
     return _SockFilter(code, jt, jf, value)
 
 
+def is_native_supported() -> bool:
+    return platform.system() == "Linux" and platform.machine().lower() in {
+        "x86_64",
+        "amd64",
+    }
+
+
 def run_validated(program: ValidatedProgram, timeout: float = 2.0) -> RunResult:
     if not math.isfinite(timeout) or timeout <= 0:
         raise RunnerError("Le délai d’exécution doit être strictement positif et fini")
-    if platform.system() != "Linux" or platform.machine() != "x86_64":
+    if not is_native_supported():
         raise RunnerError("L’exécution native est limitée à Linux x86-64")
     program = validate_program(program.code)
 

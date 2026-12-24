@@ -19,8 +19,13 @@ from .vm import VM
 
 
 def main(argv: list[str] | None = None) -> int:
+    from . import __version__
+
     parser = argparse.ArgumentParser(
         prog="ia", description="Exécute un programme écrit en langage Ia."
+    )
+    parser.add_argument(
+        "--version", action="version", version=f"%(prog)s {__version__}"
     )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
