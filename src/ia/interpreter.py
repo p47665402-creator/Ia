@@ -12,12 +12,15 @@ from datetime import datetime as pydatetime
 from datetime import timedelta as pytimedelta
 from datetime import timezone as pytimezone
 from pathlib import Path
-from typing import Any, Callable, TextIO
+from typing import TYPE_CHECKING, Any, Callable, TextIO
 
 from . import nodes
 from .errors import IaRuntimeError
 from .lexer import Lexer
 from .parser import Parser
+
+if TYPE_CHECKING:
+    from .debugger import Debugger
 
 
 class Environment:
@@ -213,10 +216,12 @@ class Interpreter:
         base_dir: str | Path | None = None,
         root_dir: str | Path | None = None,
         trace_stream: TextIO | None = None,
+        debugger: Debugger | None = None,
     ):
         self.input_stream = sys.stdin if input_stream is None else input_stream
         self.prompt_stream = sys.stdout if prompt_stream is None else prompt_stream
         self.trace_stream = trace_stream
+        self.debugger = debugger
         self.initial_base_dir = Path(base_dir).resolve() if base_dir is not None else Path.cwd().resolve()
         self.root_dir = Path(root_dir).resolve() if root_dir is not None else self.initial_base_dir
         self.base_dir = self.initial_base_dir
@@ -249,12 +254,19 @@ class Interpreter:
     def loop_depth(self, value: int) -> None:
         self._local.loop_depth = value
 
+    @property
+    def call_stack(self) -> list[tuple[str, int]]:
+        if not hasattr(self._local, "call_stack"):
+            self._local.call_stack = []
+        return self._local.call_stack
+
     def interpret(self, statements: list[nodes.Statement]) -> list[str]:
         self.globals = Environment()
         self.exception_class = self._create_exception_class()
         self.output = []
         self.function_depth = 0
         self.loop_depth = 0
+        self.call_stack.clear()
         self.base_dir = self.initial_base_dir
         self.module_cache = {}
         self.standard_module_cache = {}
@@ -347,6 +359,8 @@ class Interpreter:
 
     def _execute(self, statement: nodes.Statement, environment: Environment) -> None:
         self._trace(statement)
+        if self.debugger is not None:
+            self.debugger.before_statement(statement, environment, self.call_stack)
         if isinstance(statement, nodes.LetStatement):
             value = self._evaluate(statement.value, environment)
             if statement.type_annotation is not None:
@@ -1085,6 +1099,7 @@ class Interpreter:
             local.define("__owner", owner)
         for name, value in zip(function.parameters, arguments):
             local.define(name, value)
+        self.call_stack.append((function.name, line))
         previous_loop_depth = self.loop_depth
         self.loop_depth = 0
         self.function_depth += 1
@@ -1099,6 +1114,7 @@ class Interpreter:
                 self._check_type(None, function.return_type, line)
             return None
         finally:
+            self.call_stack.pop()
             self.function_depth -= 1
             self.loop_depth = previous_loop_depth
 
@@ -2002,6 +2018,7 @@ class GeneratorValue:
                 local.define("__owner", self.function.owner)
             for name, value in zip(self.function.parameters, self.arguments):
                 local.define(name, value)
+            self.interpreter.call_stack.append((self.function.name, self.line))
             self.interpreter.function_depth += 1
             try:
                 try:
@@ -2022,6 +2039,7 @@ class GeneratorValue:
                     )
                 self.events.put(("return", None))
             finally:
+                self.interpreter.call_stack.pop()
                 self.interpreter.function_depth -= 1
         except GeneratorClosed:
             self.events.put(("closed", None))

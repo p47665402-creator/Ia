@@ -5,6 +5,7 @@ from contextlib import ExitStack
 from pathlib import Path
 
 from .checker import TypeChecker
+from .debugger import Debugger, DebuggerExit
 from .errors import IaError
 from .interpreter import Interpreter
 from .lexer import Lexer
@@ -31,6 +32,11 @@ def main(argv: list[str] | None = None) -> int:
         "--trace",
         action="store_true",
         help="Affiche les instructions exécutées sur stderr",
+    )
+    mode.add_argument(
+        "--debug",
+        action="store_true",
+        help="Ouvre le débogueur interactif sur stderr",
     )
     parser.add_argument(
         "--sandbox",
@@ -66,6 +72,7 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
             print("Aucune erreur de type détectée.")
             return 0
+        debugger = Debugger(source=source) if args.debug else None
         with ExitStack() as stack:
             base_dir = source_path.resolve().parent
             root_dir = Path.cwd()
@@ -76,7 +83,10 @@ def main(argv: list[str] | None = None) -> int:
                 base_dir=base_dir,
                 root_dir=root_dir,
                 trace_stream=sys.stderr if args.trace else None,
+                debugger=debugger,
             ).interpret(statements)
+    except DebuggerExit:
+        return 0
     except (OSError, IaError) as error:
         print(f"ia: {error}", file=sys.stderr)
         return 1

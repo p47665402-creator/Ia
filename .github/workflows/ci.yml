@@ -35,6 +35,8 @@ jobs:
         run: PYTHONPATH=src python3 -m ia --lint examples/type_annotations.ia
       - name: Trace general language example
         run: PYTHONPATH=src python3 -m ia --trace examples/general.ia
+      - name: Run debugger example
+        run: printf 'break 8\ncontinue\ninfo\nclear 8\ncontinue\n' | PYTHONPATH=src python3 -m ia --debug examples/debugger.ia
       - name: Run sandbox example
         run: PYTHONPATH=src python3 -m ia --sandbox examples/sandbox.ia
       - name: Run general language example
