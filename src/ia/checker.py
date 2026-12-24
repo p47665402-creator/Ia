@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, fields, is_dataclass
+from dataclasses import dataclass, field, fields, is_dataclass
 from typing import Any
 
 from . import nodes
@@ -38,6 +38,13 @@ class FunctionSignature:
     max_arity: int | None = None
 
 
+@dataclass
+class ClassInfo:
+    name: str
+    superclass: str | None = None
+    methods: dict[str, FunctionSignature] = field(default_factory=dict)
+
+
 class Scope:
     def __init__(self, parent: Scope | None = None):
         self.parent = parent
@@ -51,6 +58,8 @@ class TypeChecker:
         self.scopes: list[Scope] = []
         self.return_types: list[str | None] = []
         self.class_names: set[str] = set()
+        self.classes: dict[str, ClassInfo] = {}
+        self.current_class: str | None = None
         self.loop_depth = 0
         self.generator_depth = 0
 
@@ -59,9 +68,17 @@ class TypeChecker:
         self.scopes = [Scope()]
         self.return_types = []
         self.class_names = {"Exception"}
+        self.classes = {
+            "Exception": ClassInfo(
+                "Exception",
+                methods={"init": FunctionSignature((None,), "none")},
+            )
+        }
+        self.current_class = None
         self.loop_depth = 0
         self.generator_depth = 0
         self._install_builtins()
+        self._predeclare_statements(statements)
         for statement in statements:
             self._check_statement(statement)
         return list(self.issues)
@@ -82,7 +99,7 @@ class TypeChecker:
             "type": FunctionSignature((None,), "string"),
             "keys": FunctionSignature((None,), "array"),
             "values": FunctionSignature((None,), "array"),
-            "range": FunctionSignature((None, None, None), "array", 1, 3),
+            "range": FunctionSignature((None, None, None), "array<int>", 1, 3),
             "set": FunctionSignature((None,), "set", 0, 1),
             "tuple": FunctionSignature((None,), "tuple", 0, 1),
             "add": FunctionSignature((None, None), "none"),
@@ -92,7 +109,7 @@ class TypeChecker:
             "next": FunctionSignature((None,), None),
             "close": FunctionSignature((None,), "none"),
             "contains": FunctionSignature((None, None), "bool"),
-            "split": FunctionSignature((None, None), "array"),
+            "split": FunctionSignature((None, None), "array<string>"),
             "join": FunctionSignature((None, None), "string"),
             "replace": FunctionSignature((None, None, None), "string"),
             "trim": FunctionSignature((None,), "string"),
@@ -111,6 +128,61 @@ class TypeChecker:
         }
         self.scopes[0].functions.update(signatures)
 
+    def _raw_type(self, type_name: str | None) -> str | None:
+        if type_name is None:
+            return None
+        if type_name in KNOWN_TYPES:
+            return type_name
+        if type_name in self.class_names:
+            return f"object<{type_name}>"
+        return None
+
+    def _raw_signature(
+        self, declaration: nodes.FunctionDeclaration | nodes.FunctionExpression
+    ) -> FunctionSignature:
+        parameter_types = list(declaration.parameter_types)
+        if len(parameter_types) < len(declaration.parameters):
+            parameter_types.extend(
+                [None] * (len(declaration.parameters) - len(parameter_types))
+            )
+        return FunctionSignature(
+            tuple(self._raw_type(type_name) for type_name in parameter_types),
+            self._raw_type(declaration.return_type),
+        )
+
+    def _register_class(self, statement: nodes.ClassDeclaration) -> None:
+        superclass = (
+            statement.superclass.name
+            if isinstance(statement.superclass, nodes.Variable)
+            else None
+        )
+        self.class_names.add(statement.name)
+        self._define(statement.name, "class")
+        self.classes[statement.name] = ClassInfo(
+            statement.name,
+            superclass,
+            {method.name: self._raw_signature(method) for method in statement.methods},
+        )
+
+    def _predeclare_statements(self, statements: list[nodes.Statement]) -> None:
+        declarations = [
+            statement.declaration
+            if isinstance(statement, nodes.ExportStatement)
+            else statement
+            for statement in statements
+        ]
+        for declaration in declarations:
+            if isinstance(declaration, nodes.ClassDeclaration):
+                self.class_names.add(declaration.name)
+                self._define(declaration.name, "class")
+        for declaration in declarations:
+            if isinstance(declaration, nodes.ClassDeclaration):
+                self._register_class(declaration)
+            elif isinstance(declaration, nodes.FunctionDeclaration):
+                self._define_function(
+                    declaration.name, self._raw_signature(declaration)
+                )
+
     def _push_scope(self) -> None:
         self.scopes.append(Scope(self.scopes[-1]))
 
@@ -125,6 +197,9 @@ class TypeChecker:
             if name in scope.variables:
                 return scope.variables[name]
         return None
+
+    def _is_defined(self, name: str) -> bool:
+        return any(name in scope.variables for scope in self.scopes)
 
     def _assign(self, name: str, type_name: str | None) -> None:
         for scope in reversed(self.scopes):
@@ -148,17 +223,132 @@ class TypeChecker:
     def _annotation(self, type_name: str | None, line: int) -> str | None:
         if type_name is None:
             return None
-        if type_name not in KNOWN_TYPES:
-            self._issue(line, f"Type inconnu '{type_name}'")
-            return None
-        return type_name
+        if type_name in KNOWN_TYPES:
+            return type_name
+        if type_name in self.class_names:
+            return f"object<{type_name}>"
+        self._issue(line, f"Type inconnu '{type_name}'")
+        return None
 
     def _compatible(self, expected: str | None, actual: str | None) -> bool:
         if expected is None or actual is None:
             return True
-        if expected == actual:
-            return True
-        return expected == "float" and actual == "int"
+        expected_base = self._base_type(expected)
+        actual_base = self._base_type(actual)
+        if expected_base != actual_base:
+            return expected == "float" and actual == "int"
+        if expected_base in {"array", "tuple", "set", "dictionary"}:
+            if expected == expected_base or actual == actual_base:
+                return True
+            expected_arguments = self._type_arguments(expected)
+            actual_arguments = self._type_arguments(actual)
+            if expected_arguments is None or actual_arguments is None:
+                return True
+            if len(expected_arguments) != len(actual_arguments):
+                return False
+            return all(
+                self._compatible(expected_item, actual_item)
+                for expected_item, actual_item in zip(
+                    expected_arguments, actual_arguments
+                )
+            )
+        if expected_base == "object":
+            if expected == actual or expected == "object" or actual == "object":
+                return True
+            return False
+        return expected == actual or (expected == "float" and actual == "int")
+
+    @staticmethod
+    def _base_type(type_name: str | None) -> str | None:
+        if type_name is None:
+            return None
+        for base in ("array", "tuple", "set", "dictionary", "object"):
+            if type_name.startswith(base + "<") and type_name.endswith(">"):
+                return base
+        return type_name
+
+    @staticmethod
+    def _type_arguments(type_name: str | None) -> tuple[str, ...] | None:
+        if type_name is None or "<" not in type_name or not type_name.endswith(">"):
+            return None
+        content = type_name[type_name.index("<") + 1 : -1]
+        if not content:
+            return ()
+        arguments = []
+        depth = 0
+        start = 0
+        for index, character in enumerate(content):
+            if character == "<":
+                depth += 1
+            elif character == ">":
+                depth -= 1
+            elif character == "," and depth == 0:
+                arguments.append(content[start:index].strip())
+                start = index + 1
+        arguments.append(content[start:].strip())
+        return tuple(arguments)
+
+    def _common_type(self, types: list[str | None]) -> str | None:
+        if not types or any(type_name is None for type_name in types):
+            return None
+        first = types[0]
+        if all(type_name == first for type_name in types):
+            return first
+        if all(self._is_number(type_name) for type_name in types):
+            return "float" if "float" in types else "int"
+        return None
+
+    def _collection_type(self, base: str, types: list[str | None]) -> str:
+        if not types:
+            return base
+        element_type = self._common_type(types)
+        return f"{base}<{element_type}>" if element_type is not None else base
+
+    def _tuple_type(self, types: list[str | None]) -> str:
+        if not types or any(type_name is None for type_name in types):
+            return "tuple"
+        return "tuple<" + ",".join(types) + ">"
+
+    def _dictionary_type(
+        self, keys: list[str | None], values: list[str | None]
+    ) -> str:
+        if not keys or not values:
+            return "dictionary"
+        key_type = self._common_type(keys)
+        value_type = self._common_type(values)
+        if key_type is None or value_type is None:
+            return "dictionary"
+        return f"dictionary<{key_type},{value_type}>"
+
+    def _element_type(self, type_name: str | None) -> str | None:
+        base = self._base_type(type_name)
+        if base == "string":
+            return "string"
+        arguments = self._type_arguments(type_name)
+        if base in {"array", "set", "dictionary"} and arguments:
+            return arguments[0]
+        if base == "tuple" and arguments:
+            return self._common_type(list(arguments))
+        return None
+
+    def _class_from_type(self, type_name: str | None) -> str | None:
+        if self._base_type(type_name) != "object":
+            return None
+        arguments = self._type_arguments(type_name)
+        return arguments[0] if arguments else None
+
+    def _find_method(self, class_name: str, name: str) -> FunctionSignature | None:
+        current: str | None = class_name
+        visited: set[str] = set()
+        while current is not None and current not in visited:
+            visited.add(current)
+            info = self.classes.get(current)
+            if info is None:
+                return None
+            if name in info.methods:
+                return info.methods[name]
+            current = info.superclass
+        return None
 
     def _check_compatible(
         self,
@@ -200,8 +390,7 @@ class TypeChecker:
             self._check_function(statement, statement.name)
             return
         if isinstance(statement, nodes.ClassDeclaration):
-            self.class_names.add(statement.name)
-            self._define(statement.name, "class")
+            self._register_class(statement)
             if statement.superclass is not None:
                 self._infer(statement.superclass)
             for interface in statement.interfaces:
@@ -211,7 +400,7 @@ class TypeChecker:
                     self._annotation(parameter_type, signature.line)
                 self._annotation(signature.return_type, signature.line)
             for method in statement.methods:
-                self._check_function(method, method=True)
+                self._check_function(method, method=True, class_name=statement.name)
             return
         if isinstance(statement, nodes.InterfaceDeclaration):
             self._define(statement.name, "interface")
@@ -255,10 +444,7 @@ class TypeChecker:
             self._check_iterable(iterable_type, statement.line)
             self._push_scope()
             if statement.declare:
-                self._define(
-                    statement.name,
-                    "string" if iterable_type == "string" else None,
-                )
+                self._define(statement.name, self._element_type(iterable_type))
             self.loop_depth += 1
             self._check_statement(statement.body)
             self.loop_depth -= 1
@@ -312,6 +498,7 @@ class TypeChecker:
             return
         if isinstance(statement, nodes.BlockStatement):
             self._push_scope()
+            self._predeclare_statements(list(statement.statements))
             for item in statement.statements:
                 self._check_statement(item)
             self._pop_scope()
@@ -322,6 +509,7 @@ class TypeChecker:
         declaration: nodes.FunctionDeclaration | nodes.FunctionExpression,
         name: str | None = None,
         method: bool = False,
+        class_name: str | None = None,
     ) -> None:
         parameter_types = list(declaration.parameter_types)
         if len(parameter_types) < len(declaration.parameters):
@@ -338,21 +526,27 @@ class TypeChecker:
             self._define_function(name, signature)
         previous_loop_depth = self.loop_depth
         previous_generator_depth = self.generator_depth
+        previous_class = self.current_class
         self.loop_depth = 0
         self.generator_depth = 1 if self._contains_yield(declaration.body) else 0
+        self.current_class = class_name
         self._push_scope()
         for parameter, parameter_type in zip(
             declaration.parameters, parameter_types
         ):
             self._define(parameter, parameter_type)
         if method:
-            self._define("this", "object")
+            self._define(
+                "this", f"object<{class_name}>" if class_name else "object"
+            )
+        self._predeclare_statements(list(declaration.body.statements))
         self.return_types.append(return_type)
         for statement in declaration.body.statements:
             self._check_statement(statement)
         self.return_types.pop()
         self.loop_depth = previous_loop_depth
         self.generator_depth = previous_generator_depth
+        self.current_class = previous_class
         self._pop_scope()
 
     def _infer(self, expression: nodes.Expression) -> str | None:
@@ -370,32 +564,38 @@ class TypeChecker:
                 return "string"
             return None
         if isinstance(expression, nodes.Variable):
+            if self._is_defined(expression.name):
+                return self._get(expression.name)
             if expression.name in self.class_names:
                 return "class"
-            return self._get(expression.name)
+            return None
         if isinstance(expression, nodes.SuperExpression):
+            if self.current_class is not None:
+                info = self.classes.get(self.current_class)
+                if info is not None and info.superclass is not None:
+                    return f"object<{info.superclass}>"
             return "object"
         if isinstance(expression, nodes.ArrayLiteral):
-            for item in expression.items:
-                self._infer(item)
-            return "array"
+            return self._collection_type(
+                "array", [self._infer(item) for item in expression.items]
+            )
         if isinstance(expression, nodes.TupleLiteral):
-            for item in expression.items:
-                self._infer(item)
-            return "tuple"
+            return self._tuple_type([self._infer(item) for item in expression.items])
         if isinstance(expression, nodes.SetLiteral):
-            for item in expression.items:
-                self._infer(item)
-            return "set"
+            return self._collection_type(
+                "set", [self._infer(item) for item in expression.items]
+            )
         if isinstance(expression, nodes.ComprehensionExpression):
             return self._infer_comprehension(expression)
         if isinstance(expression, nodes.DictionaryComprehensionExpression):
             return self._infer_comprehension(expression, dictionary=True)
         if isinstance(expression, nodes.DictionaryLiteral):
+            keys = []
+            values = []
             for key, value in expression.entries:
-                self._infer(key)
-                self._infer(value)
-            return "dictionary"
+                keys.append(self._infer(key))
+                values.append(self._infer(value))
+            return self._dictionary_type(keys, values)
         if isinstance(expression, nodes.FunctionExpression):
             self._check_function(expression)
             if self._contains_yield(expression.body):
@@ -420,22 +620,52 @@ class TypeChecker:
         if isinstance(expression, nodes.IndexExpression):
             object_type = self._infer(expression.object)
             index_type = self._infer(expression.index)
+            base = self._base_type(object_type)
             if (
-                object_type in {"array", "tuple", "string"}
+                base in {"array", "tuple", "string"}
                 and index_type is not None
                 and index_type != "int"
             ):
                 self._issue(expression.line, "Index entier attendu")
-            if object_type == "string":
+            if base == "string":
                 return "string"
+            arguments = self._type_arguments(object_type)
+            if base == "array" and arguments:
+                return arguments[0]
+            if base == "tuple" and arguments:
+                if isinstance(expression.index, nodes.Literal) and isinstance(
+                    expression.index.value, int
+                ) and not isinstance(expression.index.value, bool):
+                    index = expression.index.value
+                    normalized = index if index >= 0 else len(arguments) + index
+                    if normalized < 0 or normalized >= len(arguments):
+                        self._issue(expression.line, "Index hors limites")
+                        return None
+                    return arguments[normalized]
+                return self._common_type(list(arguments))
+            if base == "dictionary" and arguments:
+                key_type, value_type = arguments
+                if index_type is not None and not self._compatible(
+                    key_type, index_type
+                ):
+                    self._issue(expression.line, "Clé de dictionnaire incompatible")
+                    return None
+                return value_type
+            if base == "set":
+                self._issue(expression.line, "Indexation impossible sur 'set'")
             return None
         if isinstance(expression, nodes.GetPropertyExpression):
-            self._infer(expression.object)
+            object_type = self._infer(expression.object)
+            class_name = self._class_from_type(object_type)
+            if class_name is not None and self._find_method(
+                class_name, expression.name
+            ) is not None:
+                return "function"
             return None
         return None
 
     def _check_iterable(self, type_name: str | None, line: int) -> None:
-        if type_name is not None and type_name not in {
+        if type_name is not None and self._base_type(type_name) not in {
             "array",
             "tuple",
             "string",
@@ -454,18 +684,22 @@ class TypeChecker:
         iterable_type = self._infer(expression.iterable)
         self._check_iterable(iterable_type, expression.line)
         self._push_scope()
-        self._define(
-            expression.name, "string" if iterable_type == "string" else None
-        )
+        self._define(expression.name, self._element_type(iterable_type))
         if expression.condition is not None:
             self._infer(expression.condition)
         if dictionary:
-            self._infer(expression.key)
-            self._infer(expression.value)
+            key_type = self._infer(expression.key)
+            value_type = self._infer(expression.value)
+            result = (
+                f"dictionary<{key_type},{value_type}>"
+                if key_type is not None and value_type is not None
+                else "dictionary"
+            )
         else:
-            self._infer(expression.value)
+            value_type = self._infer(expression.value)
+            result = f"array<{value_type}>" if value_type is not None else "array"
         self._pop_scope()
-        return "dictionary" if dictionary else "array"
+        return result
 
     def _infer_binary(self, expression: nodes.BinaryExpression) -> str | None:
         left = self._infer(expression.left)
@@ -484,8 +718,10 @@ class TypeChecker:
         if operator == "PLUS":
             if self._is_number(left) and self._is_number(right):
                 return self._numeric_result(left, right)
-            if left == right and left in {"string", "array"}:
-                return left
+            if left == "string" and right == "string":
+                return "string"
+            if self._base_type(left) == "array" and self._base_type(right) == "array":
+                return left if left == right else "array"
             if left is not None and right is not None:
                 self._issue(expression.line, "Operandes de '+' incompatibles")
             return None
@@ -503,15 +739,42 @@ class TypeChecker:
 
     def _infer_call(self, expression: nodes.CallExpression) -> str | None:
         argument_types = [self._infer(argument) for argument in expression.arguments]
-        self._infer(expression.callee)
-        if isinstance(expression.callee, nodes.Variable):
-            name = expression.callee.name
+        callee = expression.callee
+        if isinstance(callee, nodes.Variable):
+            name = callee.name
+            self._infer(callee)
             signature = self._get_function(name)
             if signature is not None:
                 self._check_call(name, signature, argument_types, expression.line)
                 return signature.return_type
             if name in self.class_names:
-                return "object"
+                initializer = self._find_method(name, "init")
+                if initializer is not None:
+                    self._check_call(
+                        name, initializer, argument_types, expression.line
+                    )
+                elif argument_types:
+                    self._issue(
+                        expression.line,
+                        f"La classe '{name}' n’a pas de constructeur",
+                    )
+                return f"object<{name}>"
+            return None
+        if isinstance(callee, nodes.GetPropertyExpression):
+            object_type = self._infer(callee.object)
+            class_name = self._class_from_type(object_type)
+            if class_name is not None:
+                signature = self._find_method(class_name, callee.name)
+                if signature is not None:
+                    self._check_call(
+                        f"{class_name}.{callee.name}",
+                        signature,
+                        argument_types,
+                        expression.line,
+                    )
+                    return signature.return_type
+            return None
+        self._infer(callee)
         return None
 
     def _check_call(

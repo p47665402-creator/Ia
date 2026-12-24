@@ -34,7 +34,7 @@ output = VM(base_dir=".", root_dir=".").run(program)
 - opérations arithmétiques, comparaisons, `not`, `and` et `or` avec court-circuit ;
 - tableaux, tuples, dictionnaires, sets, indexation et affectation indexée ;
 - `if`, `else`, `while`, `for`, `for...in`, `break` et `continue` ;
-- fonctions nommées et anonymes, récursion, fermetures et `return` ;
+- fonctions nommées et anonymes, récursion, fermetures, hoisting des déclarations et `return` ;
 - classes, constructeurs `init`, méthodes, propriétés, `this`, héritage et `super` ;
 - interfaces, classes abstraites et exceptions personnalisées ;
 - modules avec `import` et `export`, imports imbriqués, cache et détection des cycles ;

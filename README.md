@@ -49,7 +49,7 @@ L’exemple `sum.ia` demande deux entiers au clavier et affiche leur somme. L’
 PYTHONPATH=src python3 -m ia --check examples/type_annotations.ia
 ```
 
-Le mode `--check` analyse les annotations, les arguments et retours de fonctions, les opérations simples, les comparaisons, les itérables et le contexte de `break`, `continue` et `yield`, sans exécuter le programme. Les valeurs dynamiques inconnues sont acceptées : il s’agit d’une vérification progressive, pas encore d’un type checker complet.
+Le mode `--check` analyse les annotations, les arguments et retours de fonctions, les opérations simples, les comparaisons, les itérables et le contexte de `break`, `continue` et `yield`. Il infère aussi les types des éléments des collections, vérifie les index et clés, contrôle les constructeurs et méthodes héritées, et prend en charge les déclarations anticipées de fonctions. Les valeurs dynamiques inconnues et les collections hétérogènes restent acceptées : il s’agit d’une vérification progressive, pas encore d’un type checker complet.
 
 ### Lint
 
@@ -99,7 +99,7 @@ Le mode `--sandbox` crée un répertoire temporaire et confine les opérations d
 
 - variables, affectations, nombres, chaînes, booléens et `none` ;
 - annotations de types optionnelles pour les variables, paramètres et types de retour (`let x: int = 5;`, `fn foo(a: int): string`) ;
-- fonctions, paramètres, retour, récursion, closures et fonctions anonymes ;
+- fonctions, paramètres, retour, récursion, closures, fonctions anonymes et hoisting des déclarations ;
 - classes, constructeurs `init`, méthodes, propriétés, `this` et héritage avec `extends` ;
 - `super`, interfaces avec `implements` et classes abstraites avec signatures de méthodes ;
 - modules avec `import` et `export`, imports relatifs limités à la racine du projet, cache et détection des cycles ;
