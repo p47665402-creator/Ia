@@ -31,5 +31,7 @@ jobs:
         run: PYTHONPATH=src python3 -m compileall -q src examples
       - name: Run general language example
         run: PYTHONPATH=src python3 -m ia examples/general.ia
+      - name: Run extended language example
+        run: PYTHONPATH=src python3 -m ia examples/extended.ia
       - name: Run native example
         run: PYTHONPATH=src python3 examples/demo.py

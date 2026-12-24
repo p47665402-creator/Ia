@@ -2,7 +2,7 @@
 
 ## Langage généraliste
 
-Ia est un prototype de langage généraliste avec une syntaxe proche du C. Il permet d’écrire des programmes avec des variables, des fonctions, des conditions, des boucles, des tableaux, des dictionnaires et des closures.
+Ia est un prototype de langage généraliste avec une syntaxe proche du C. Il permet d’écrire des programmes avec des variables, des fonctions, des classes et leur héritage, des exceptions, des compréhensions, des fonctions anonymes, des conditions, des boucles, des tableaux et des dictionnaires.
 
 ```ia
 fn add(a, b) {
@@ -17,16 +17,20 @@ for (let i = 0; i < len(values); i = i + 1) {
 print add(total, 4);
 ```
 
-Exécutez l’exemple complet :
+Exécutez les exemples complets :
 
 ```bash
 PYTHONPATH=src python3 -m ia examples/general.ia
+PYTHONPATH=src python3 -m ia examples/extended.ia
 ```
 
 ### Fonctionnalités disponibles
 
 - variables, affectations, nombres, chaînes, booléens et `none` ;
-- fonctions, paramètres, retour, récursion et closures ;
+- fonctions, paramètres, retour, récursion, closures et fonctions anonymes ;
+- classes, constructeurs `init`, méthodes, propriétés, `this` et héritage avec `extends` ;
+- exceptions avec `try`, `catch`, `finally` et `throw` ;
+- compréhensions de tableaux avec filtre optionnel ;
 - `if`, `else`, `while`, `for`, `break` et `continue` ;
 - tableaux, dictionnaires, indexation et affectation indexée ;
 - opérateurs arithmétiques, comparaisons, `and`, `or`, `not` et `!` ;

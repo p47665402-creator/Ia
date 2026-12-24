@@ -1,0 +1,31 @@
+class Counter {
+  fn init(start) {
+    this.value = start;
+  }
+
+  fn increment(amount) {
+    this.value = this.value + amount;
+  }
+
+  fn get() {
+    return this.value;
+  }
+}
+
+let counter = Counter(2);
+counter.increment(3);
+print counter.get();
+
+let squares = [x * x for x in range(5) if x % 2 == 0];
+print squares;
+
+let twice = fn (x) { return x * 2; };
+print twice(4);
+
+try {
+  throw "exemple d’exception";
+} catch (error) {
+  print error;
+} finally {
+  print "terminé";
+}

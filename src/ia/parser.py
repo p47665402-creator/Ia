@@ -19,12 +19,18 @@ class Parser:
             return self._let(self._previous())
         if self._match("FN"):
             return self._function(self._previous())
+        if self._match("CLASS"):
+            return self._class(self._previous())
         if self._match("IF"):
             return self._if(self._previous())
         if self._match("WHILE"):
             return self._while(self._previous())
         if self._match("FOR"):
             return self._for(self._previous())
+        if self._match("TRY"):
+            return self._try(self._previous())
+        if self._match("THROW"):
+            return self._throw(self._previous())
         if self._match("RETURN"):
             return self._return(self._previous())
         if self._match("BREAK"):
@@ -48,9 +54,8 @@ class Parser:
         self._consume("SEMICOLON", "';' attendu après la déclaration")
         return nodes.LetStatement(name.value, value, keyword.line)
 
-    def _function(self, keyword: Token) -> nodes.FunctionDeclaration:
-        name = self._consume("IDENT", "Nom de fonction attendu")
-        self._consume("LPAREN", "'(' attendu après le nom de la fonction")
+    def _parameters(self) -> tuple[str, ...]:
+        self._consume("LPAREN", "'(' attendu avant les paramètres")
         parameters = []
         names = set()
         if not self._check("RPAREN"):
@@ -67,10 +72,37 @@ class Parser:
                 if self._check("RPAREN"):
                     break
         self._consume("RPAREN", "')' attendu après les paramètres")
+        return tuple(parameters)
+
+    def _function(self, keyword: Token) -> nodes.FunctionDeclaration:
+        name = self._consume("IDENT", "Nom de fonction attendu")
+        parameters = self._parameters()
         brace = self._consume("LBRACE", "'{' attendu avant le corps de la fonction")
         body = self._block(brace)
         return nodes.FunctionDeclaration(
-            name.value, tuple(parameters), body, keyword.line
+            name.value, parameters, body, keyword.line
+        )
+
+    def _anonymous_function(self, keyword: Token) -> nodes.FunctionExpression:
+        parameters = self._parameters()
+        brace = self._consume("LBRACE", "'{' attendu avant le corps de la fonction")
+        body = self._block(brace)
+        return nodes.FunctionExpression(parameters, body, keyword.line)
+
+    def _class(self, keyword: Token) -> nodes.ClassDeclaration:
+        name = self._consume("IDENT", "Nom de classe attendu")
+        superclass = None
+        if self._match("EXTENDS"):
+            superclass = self._expression()
+        self._consume("LBRACE", "'{' attendu avant le corps de la classe")
+        methods = []
+        while not self._check("RBRACE"):
+            if not self._match("FN"):
+                raise self._error(self._peek(), "Méthode de classe attendue")
+            methods.append(self._function(self._previous()))
+        self._consume("RBRACE", "'}' attendu après le corps de la classe")
+        return nodes.ClassDeclaration(
+            name.value, superclass, tuple(methods), keyword.line
         )
 
     def _if(self, keyword: Token) -> nodes.IfStatement:
@@ -119,6 +151,31 @@ class Parser:
             initializer, condition, increment, body, keyword.line
         )
 
+    def _try(self, keyword: Token) -> nodes.TryStatement:
+        body = self._statement()
+        catch_name = None
+        catch_body = None
+        finally_body = None
+        if self._match("CATCH"):
+            catch_name = "error"
+            if self._match("LPAREN"):
+                name = self._consume("IDENT", "Nom de l’erreur attendu")
+                catch_name = name.value
+                self._consume("RPAREN", "')' attendu après le nom de l’erreur")
+            catch_body = self._statement()
+        if self._match("FINALLY"):
+            finally_body = self._statement()
+        if catch_body is None and finally_body is None:
+            raise self._error(keyword, "'catch' ou 'finally' attendu après 'try'")
+        return nodes.TryStatement(
+            body, catch_name, catch_body, finally_body, keyword.line
+        )
+
+    def _throw(self, keyword: Token) -> nodes.ThrowStatement:
+        value = self._expression()
+        self._consume("SEMICOLON", "';' attendu après 'throw'")
+        return nodes.ThrowStatement(value, keyword.line)
+
     def _return(self, keyword: Token) -> nodes.ReturnStatement:
         if self._match("SEMICOLON"):
             return nodes.ReturnStatement(None, keyword.line)
@@ -148,7 +205,10 @@ class Parser:
         expression = self._expression()
         if self._match("EQUAL"):
             operator = self._previous()
-            if not isinstance(expression, (nodes.Variable, nodes.IndexExpression)):
+            if not isinstance(
+                expression,
+                (nodes.Variable, nodes.IndexExpression, nodes.GetPropertyExpression),
+            ):
                 raise self._error(operator, "Cible d’affectation invalide")
             value = self._expression()
             return nodes.AssignStatement(expression, value, operator.line)
@@ -251,6 +311,13 @@ class Parser:
                 self._consume("RBRACKET", "']' attendu après l’index")
                 expression = nodes.IndexExpression(expression, index, token.line)
                 continue
+            if self._match("DOT"):
+                token = self._previous()
+                name = self._consume("IDENT", "Nom de propriété attendu")
+                expression = nodes.GetPropertyExpression(
+                    expression, name.value, token.line
+                )
+                continue
             break
         return expression
 
@@ -267,9 +334,14 @@ class Parser:
         if self._match("NONE"):
             token = self._previous()
             return nodes.Literal(None, token.line)
+        if self._match("THIS"):
+            token = self._previous()
+            return nodes.Variable("this", token.line)
         if self._match("IDENT"):
             token = self._previous()
             return nodes.Variable(token.value, token.line)
+        if self._match("FN"):
+            return self._anonymous_function(self._previous())
         if self._match("LPAREN"):
             expression = self._expression()
             self._consume("RPAREN", "')' attendu")
@@ -280,15 +352,27 @@ class Parser:
             return self._dictionary(self._previous())
         raise self._error(self._peek(), "Expression attendue")
 
-    def _array(self, brace: Token) -> nodes.ArrayLiteral:
-        items = []
-        if not self._check("RBRACKET"):
-            while True:
-                items.append(self._expression())
-                if not self._match("COMMA"):
-                    break
-                if self._check("RBRACKET"):
-                    break
+    def _array(self, brace: Token) -> nodes.Expression:
+        if self._check("RBRACKET"):
+            self._advance()
+            return nodes.ArrayLiteral((), brace.line)
+        first = self._expression()
+        if self._match("FOR"):
+            name = self._consume("IDENT", "Nom de variable de comprehension attendu")
+            self._consume("IN", "'in' attendu dans la comprehension")
+            iterable = self._expression()
+            condition = None
+            if self._match("IF"):
+                condition = self._expression()
+            self._consume("RBRACKET", "']' attendu après la comprehension")
+            return nodes.ComprehensionExpression(
+                first, name.value, iterable, condition, brace.line
+            )
+        items = [first]
+        while self._match("COMMA"):
+            if self._check("RBRACKET"):
+                break
+            items.append(self._expression())
         self._consume("RBRACKET", "']' attendu après les éléments")
         return nodes.ArrayLiteral(tuple(items), brace.line)
 
