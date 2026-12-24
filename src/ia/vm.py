@@ -1056,6 +1056,10 @@ class VM:
             "map": Builtin("map", self._builtin_map),
             "filter": Builtin("filter", self._builtin_filter),
             "reduce": Builtin("reduce", self._builtin_reduce),
+            "sort": Builtin("sort", self._builtin_sort),
+            "zip": Builtin("zip", self._builtin_zip),
+            "enumerate": Builtin("enumerate", self._builtin_enumerate),
+            "reverse": Builtin("reverse", self._builtin_reverse),
             "unique": Builtin("unique", self._builtin_unique),
             "next": Builtin("next", self._builtin_next),
             "close": Builtin("close", self._builtin_close),
@@ -1184,22 +1188,9 @@ class VM:
         )
 
     def _iterable_to_list(self, value: Any, name: str, line: int) -> list[Any]:
-        if isinstance(value, VMGenerator):
-            result = []
-            while True:
-                try:
-                    result.append(value.next_value())
-                except StopIteration:
-                    return result
-        if isinstance(value, GeneratorValue):
-            return list(value)
-        if isinstance(value, SetValue):
-            return list(value.values)
-        if isinstance(value, dict):
-            return list(value.keys())
-        if isinstance(value, (list, tuple, str)):
-            return list(value)
-        raise IaRuntimeError(f"'{name}' attend une collection itérable (ligne {line})")
+        return runtime.iterable_to_list(
+            value, name, line, (VMGenerator, GeneratorValue)
+        )
 
     def _builtin_set(self, arguments: list[Any], line: int) -> SetValue:
         self._arity("set", arguments, line, 0, 1)
@@ -1366,10 +1357,9 @@ class VM:
     def _builtin_join(self, arguments: list[Any], line: int) -> str:
         self._arity("join", arguments, line, 2)
         values, separator = arguments
-        if not isinstance(values, list):
-            raise IaRuntimeError(f"'join' attend un tableau (ligne {line})")
         if not isinstance(separator, str):
             raise IaRuntimeError(f"'join' attend une chaîne (ligne {line})")
+        values = self._iterable_to_list(values, "join", line)
         return separator.join(self._format(value) for value in values)
 
     def _require_vm_callable(self, value: Any, line: int) -> None:
@@ -1382,16 +1372,14 @@ class VM:
         self._arity("map", arguments, line, 2)
         function, values = arguments
         self._require_vm_callable(function, line)
-        if not isinstance(values, list):
-            raise IaRuntimeError(f"'map' attend un tableau (ligne {line})")
+        values = self._iterable_to_list(values, "map", line)
         return [self._invoke_value(function, [value], line) for value in values]
 
     def _builtin_filter(self, arguments: list[Any], line: int) -> list[Any]:
         self._arity("filter", arguments, line, 2)
         function, values = arguments
         self._require_vm_callable(function, line)
-        if not isinstance(values, list):
-            raise IaRuntimeError(f"'filter' attend un tableau (ligne {line})")
+        values = self._iterable_to_list(values, "filter", line)
         result = []
         for value in values:
             if is_truthy(self._invoke_value(function, [value], line)):
@@ -1402,8 +1390,7 @@ class VM:
         self._arity("reduce", arguments, line, 2, 3)
         function, values = arguments[0], arguments[1]
         self._require_vm_callable(function, line)
-        if not isinstance(values, list):
-            raise IaRuntimeError(f"'reduce' attend un tableau (ligne {line})")
+        values = self._iterable_to_list(values, "reduce", line)
         if len(arguments) == 2:
             if not values:
                 raise IaRuntimeError(
@@ -1426,12 +1413,44 @@ class VM:
             return ()
         return tuple(self._iterable_to_list(arguments[0], "tuple", line))
 
+    def _builtin_sort(self, arguments: list[Any], line: int) -> list[Any]:
+        self._arity("sort", arguments, line, 1)
+        values = self._iterable_to_list(arguments[0], "sort", line)
+        if not values:
+            return values
+        if all(self._is_number(value) for value in values):
+            return sorted(values)
+        if all(isinstance(value, str) for value in values):
+            return sorted(values)
+        raise IaRuntimeError(
+            f"'sort' attend des nombres ou des chaînes homogènes (ligne {line})"
+        )
+
+    def _builtin_zip(self, arguments: list[Any], line: int) -> list[list[Any]]:
+        self._arity("zip", arguments, line, 2)
+        first, second = arguments
+        first_values = self._iterable_to_list(first, "zip", line)
+        second_values = self._iterable_to_list(second, "zip", line)
+        return [[left, right] for left, right in zip(first_values, second_values)]
+
+    def _builtin_enumerate(self, arguments: list[Any], line: int) -> list[list[Any]]:
+        self._arity("enumerate", arguments, line, 1)
+        values = self._iterable_to_list(arguments[0], "enumerate", line)
+        return [[index, value] for index, value in enumerate(values)]
+
+    def _builtin_reverse(self, arguments: list[Any], line: int) -> Any:
+        self._arity("reverse", arguments, line, 1)
+        value = arguments[0]
+        if isinstance(value, str):
+            return value[::-1]
+        values = self._iterable_to_list(value, "reverse", line)
+        return list(reversed(values))
+
     def _builtin_unique(self, arguments: list[Any], line: int) -> list[Any]:
         self._arity("unique", arguments, line, 1)
-        if not isinstance(arguments[0], list):
-            raise IaRuntimeError(f"'unique' attend un tableau (ligne {line})")
+        values = self._iterable_to_list(arguments[0], "unique", line)
         result = []
-        for value in arguments[0]:
+        for value in values:
             if not any(self._equal(value, existing) for existing in result):
                 result.append(value)
         return result

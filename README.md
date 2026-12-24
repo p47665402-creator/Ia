@@ -121,6 +121,8 @@ Le mode `--sandbox` crée un répertoire temporaire, confine les opérations du 
 - préfixes et suffixes : `starts_with` et `ends_with` ;
 - fonctions standard : `input`, `len`, `push`, `pop`, `range`, `set`, `tuple`, `add`, `remove`, `next`, `close`, `str`, `int`, `float`, `bool`, `keys`, `values`, `type`, `abs`, `sum`, `min`, `max` et `sqrt`.
 
+`map`, `filter`, `reduce`, `sort`, `join`, `unique`, `zip`, `enumerate` et `reverse` acceptent les tableaux, tuples, sets, dictionnaires, chaînes et generators. Les generators sont consommés pendant l’opération. `reverse` retourne une liste pour les itérables non textuels et une chaîne inversée pour une chaîne.
+
 Le langage généraliste nécessite Python 3.10 ou supérieur et aucune dépendance externe. Il s’agit d’un socle généraliste en construction, pas encore d’un remplacement complet de C ou Python.
 
 ### Modules standard
