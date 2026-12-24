@@ -32,9 +32,10 @@ PYTHONPATH=src python3 -m ia examples/sets_tuples.ia
 PYTHONPATH=src python3 -m ia examples/generators.ia
 PYTHONPATH=src python3 -m ia examples/stdlib.ia
 PYTHONPATH=src python3 -m ia examples/advanced_classes.ia
+PYTHONPATH=src python3 -m ia examples/custom_exceptions.ia
 ```
 
-L’exemple `sum.ia` demande deux entiers au clavier et affiche leur somme. L’exemple `module_demo.ia` illustre les imports, les exports et les fonctions mathématiques. Les exemples `collections.ia`, `iterators.ia` et `for_in.ia` illustrent les collections, les chaînes et l’itération. L’exemple `type_annotations.ia` illustre les annotations de types. L’exemple `sets_tuples.ia` illustre les tuples et les sets. L’exemple `generators.ia` illustre les generators paresseux avec `yield`. L’exemple `stdlib.ia` illustre les modules standard. L’exemple `advanced_classes.ia` illustre `super`, les interfaces et les classes abstraites.
+L’exemple `sum.ia` demande deux entiers au clavier et affiche leur somme. L’exemple `module_demo.ia` illustre les imports, les exports et les fonctions mathématiques. Les exemples `collections.ia`, `iterators.ia` et `for_in.ia` illustrent les collections, les chaînes et l’itération. L’exemple `type_annotations.ia` illustre les annotations de types. L’exemple `sets_tuples.ia` illustre les tuples et les sets. L’exemple `generators.ia` illustre les generators paresseux avec `yield`. L’exemple `stdlib.ia` illustre les modules standard. L’exemple `advanced_classes.ia` illustre `super`, les interfaces et les classes abstraites. L’exemple `custom_exceptions.ia` illustre les exceptions personnalisées.
 
 ### Fonctionnalités disponibles
 
@@ -45,6 +46,7 @@ L’exemple `sum.ia` demande deux entiers au clavier et affiche leur somme. L’
 - `super`, interfaces avec `implements` et classes abstraites avec signatures de méthodes ;
 - modules avec `import` et `export`, imports relatifs limités à la racine du projet, cache et détection des cycles ;
 - exceptions avec `try`, `catch`, `finally` et `throw` ;
+- exceptions personnalisées avec `class MonError extends Exception` et la propriété `message` ;
 - compréhensions de tableaux avec filtre optionnel ;
 - `if`, `else`, `while`, `for`, `for...in`, `break` et `continue` ;
 - tableaux, dictionnaires, indexation et affectation indexée ;
@@ -67,6 +69,10 @@ Le langage généraliste nécessite Python 3.10 ou supérieur et aucune dépenda
 - `import "dates"` : `now()` et `today()` en UTC, `parse(text)` et `add_days(date, days)`.
 
 Les chemins de `files` sont résolus depuis la racine du projet et ne peuvent pas en sortir. Les clés des dictionnaires convertis en JSON doivent être des chaînes.
+
+### Exceptions personnalisées
+
+Une exception personnalisée hérite de `Exception` avec `class MonError extends Exception`. Le constructeur hérité définit la propriété `message`; un constructeur propre peut appeler `super(message)`. Les erreurs non capturées affichent le nom de la classe et son message.
 
 ### Termux ARM 32 et 64 bits
 
