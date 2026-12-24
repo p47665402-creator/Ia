@@ -1,13 +1,18 @@
 import io
+import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 from ia import Interpreter, Lexer, Parser, VM
 from ia.cli import main
 from ia.compiler import compile_program
 from ia.errors import IaRuntimeError
+from ia.isolated import _child_environment, run_isolated
 
 
 def parse(source):
@@ -22,6 +27,7 @@ class IsolationTests(unittest.TestCase):
             result = main(arguments)
         return result, output.getvalue(), errors.getvalue()
 
+    @unittest.skipUnless(os.name == "posix", "nécessite POSIX")
     def test_isolated_runs_interpreter_and_vm(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory, "simple.ia")
@@ -34,6 +40,7 @@ class IsolationTests(unittest.TestCase):
                     self.assertEqual(result, 0, errors)
                     self.assertEqual(output, "ok\n")
 
+    @unittest.skipUnless(os.name == "posix", "nécessite POSIX")
     def test_isolated_stops_infinite_loop(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory, "loop.ia")
@@ -44,6 +51,59 @@ class IsolationTests(unittest.TestCase):
             self.assertEqual(result, 1)
             self.assertIn("délai", errors)
 
+    def test_isolated_closes_stdin_and_inherited_fds(self):
+        with mock.patch(
+            "ia.isolated.subprocess.Popen", side_effect=OSError("arrêt")
+        ) as popen:
+            with redirect_stderr(io.StringIO()):
+                result = run_isolated(["python"])
+        self.assertEqual(result, 1)
+        arguments = popen.call_args.kwargs
+        self.assertEqual(arguments["stdin"], subprocess.DEVNULL)
+        self.assertTrue(arguments["close_fds"])
+
+    def test_isolated_environment_is_minimal(self):
+        with mock.patch.dict(
+            os.environ, {"PATH": "/usr/bin", "IA_SECRET": "secret"}, clear=True
+        ):
+            environment = _child_environment()
+        self.assertNotIn("IA_SECRET", environment)
+        self.assertEqual(environment["PATH"], "/usr/bin")
+        self.assertEqual(environment["PYTHONUNBUFFERED"], "1")
+
+    def test_output_limit_stops_process(self):
+        output = io.StringIO()
+        errors = io.StringIO()
+        with redirect_stdout(output), redirect_stderr(errors):
+            result = run_isolated(
+                [sys.executable, "-c", "print('x' * 10000)"],
+                timeout=3,
+                max_output_bytes=32,
+            )
+        self.assertEqual(result, 1)
+        self.assertIn("volumineuse", errors.getvalue())
+        self.assertLessEqual(len(output.getvalue()), 32)
+
+    def test_invalid_timeouts_and_output_limits(self):
+        for timeout in (0, -1, float("nan"), float("inf")):
+            with self.subTest(timeout=timeout):
+                with self.assertRaises(ValueError):
+                    run_isolated(["python"], timeout=timeout)
+        for limit in (0, -1):
+            with self.subTest(limit=limit):
+                with self.assertRaises(ValueError):
+                    run_isolated(["python"], max_output_bytes=limit)
+
+    def test_cli_output_limit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory, "output.ia")
+            path.write_text('print "' + ("x" * 100) + '";\n', encoding="utf-8")
+            result, _, errors = self.run_cli(
+                ["--isolated", "--max-output-bytes", "16", str(path)]
+            )
+        self.assertEqual(result, 1)
+        self.assertIn("volumineuse", errors)
+
     def test_max_steps_bounds_api_execution(self):
         statements = parse("while (true) { }")
         with self.assertRaises(IaRuntimeError):
@@ -51,6 +111,7 @@ class IsolationTests(unittest.TestCase):
         with self.assertRaises(IaRuntimeError):
             VM().run(compile_program(statements), max_steps=100)
 
+    @unittest.skipUnless(os.name == "posix", "nécessite POSIX")
     def test_sandbox_rejects_symlink_escape(self):
         with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryDirectory() as outside_directory:
             root = Path(directory)
