@@ -1,17 +1,18 @@
 import ctypes
+import math
 import multiprocessing
 import os
 import platform
 import tempfile
+from dataclasses import dataclass
 
 try:
     import resource
 except ImportError:
     resource = None
-from dataclasses import dataclass
 
 from .errors import RunnerError
-from .isa import EXIT_GROUP_SYSCALL, EXIT_SYSCALL, WRITE_SYSCALL
+from .isa import EXIT_GROUP_SYSCALL, EXIT_SYSCALL, MAX_OUTPUT_BYTES, WRITE_SYSCALL
 from .validator import ValidatedProgram, validate_program
 
 
@@ -57,7 +58,7 @@ _PROT_EXEC = 0x4
 _MAP_PRIVATE = 0x02
 _MAP_ANONYMOUS = 0x20
 _MAP_FAILED = ctypes.c_void_p(-1).value
-_MAX_OUTPUT_BYTES = 8192
+_MAX_OUTPUT_BYTES = MAX_OUTPUT_BYTES
 
 
 def _child_entry(code: bytes, output_fd: int) -> None:
@@ -77,7 +78,7 @@ def _child_entry(code: bytes, output_fd: int) -> None:
 
 def _limit_resources() -> None:
     if resource is None:
-        raise RunnerError("Les limites de ressources natifs sont indisponibles")
+        raise RunnerError("Les limites de ressources natives sont indisponibles")
     resource.setrlimit(resource.RLIMIT_CPU, (1, 1))
     resource.setrlimit(resource.RLIMIT_FSIZE, (_MAX_OUTPUT_BYTES, _MAX_OUTPUT_BYTES))
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
@@ -178,8 +179,8 @@ def is_native_supported() -> bool:
 
 
 def run_validated(program: ValidatedProgram, timeout: float = 2.0) -> RunResult:
-    if timeout <= 0:
-        raise RunnerError("Le délai d’exécution doit être strictement positif")
+    if not math.isfinite(timeout) or timeout <= 0:
+        raise RunnerError("Le délai d’exécution doit être strictement positif et fini")
     if not is_native_supported():
         raise RunnerError("L’exécution native est limitée à Linux x86-64")
     program = validate_program(program.code)
@@ -206,6 +207,8 @@ def run_validated(program: ValidatedProgram, timeout: float = 2.0) -> RunResult:
             raise RunnerError(f"Impossible d’exécuter le programme : {error}") from error
 
         output = raw_output.decode("utf-8", errors="replace")
+        if len(raw_output) > _MAX_OUTPUT_BYTES:
+            raise RunnerError("La sortie native dépasse la limite autorisée")
         if timed_out:
             return RunResult(output, None, True)
         if process.exitcode != program.exit_code:

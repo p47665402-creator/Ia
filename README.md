@@ -4,7 +4,7 @@
 
 Ia est un prototype de langage généraliste avec une syntaxe proche du C. Il permet d’écrire des programmes avec des variables, des fonctions, des classes et leur héritage, des exceptions, des compréhensions, des fonctions anonymes, des conditions, des boucles, des tableaux et des dictionnaires. Un compilateur et une VM couvrent les constructions du langage généraliste, tandis que l’interpréteur reste le mode par défaut.
 
-Consultez [l’architecture du langage](docs/architecture.md) pour le détail des couches, de la runtime commune et des deux moteurs d’exécution.
+Consultez [l’architecture du langage](docs/architecture.md) pour le détail des couches, de la runtime commune et des deux moteurs d’exécution. La grammaire EBNF de référence est disponible dans [docs/grammar.ebnf](docs/grammar.ebnf).
 
 ```ia
 fn add(a, b) {
@@ -53,7 +53,7 @@ Une mini-application console complète est disponible dans [apps/carnet](apps/ca
 PYTHONPATH=src python3 -m ia --check examples/type_annotations.ia
 ```
 
-Le mode `--check` analyse les annotations, les arguments et retours de fonctions, les opérations simples, les comparaisons, les itérables et le contexte de `break`, `continue` et `yield`. Il infère aussi les types des éléments des collections, vérifie les index et clés, contrôle les constructeurs et méthodes héritées, et prend en charge les déclarations anticipées de fonctions. Les valeurs dynamiques inconnues et les collections hétérogènes restent acceptées : il s’agit d’une vérification progressive, pas encore d’un type checker complet.
+Le mode `--check` analyse les annotations, les arguments et retours de fonctions, les opérations simples, les comparaisons, les itérables et le contexte de `break`, `continue` et `yield`. Il infère aussi les types des éléments des collections, vérifie les index et clés, contrôle les constructeurs et méthodes héritées, et prend en charge les déclarations anticipées de fonctions. Il accepte les instances de sous-classes là où une superclasse est attendue et signale les fonctions avec un retour non `none` qui ne contiennent aucun `return` (analyse conservatrice). Les valeurs dynamiques inconnues et les collections hétérogènes restent acceptées : il s’agit d’une vérification progressive, pas encore d’un type checker complet.
 
 ### Lint
 
@@ -97,7 +97,7 @@ PYTHONPATH=src python3 -m ia --vm examples/generators.ia
 PYTHONPATH=src python3 -m ia --sandbox examples/sandbox.ia
 ```
 
-Le mode `--sandbox` crée un répertoire temporaire, confine les opérations du module `files` et les imports, puis lance l’interpréteur dans un processus enfant avec timeout et limites POSIX. Le mode `--isolated` propose une isolation similaire pour la VM. Les options `--timeout` et `--max-steps` permettent de borner l’exécution. Ces mécanismes ne fournissent pas les namespaces ni un seccomp généraliste : le code non fiable nécessite une isolation système supplémentaire. Consultez [la documentation de sécurité](docs/security.md).
+Le mode `--sandbox` crée un répertoire temporaire, confine les opérations du module `files` et les imports, puis lance l’interpréteur dans un processus enfant avec timeout et limites POSIX. Sous Linux, il active aussi des namespaces utilisateur, mount et réseau avec Landlock en mode fail-closed : si l’isolation ne peut pas être établie, le programme n’est pas exécuté. Le mode `--isolated` propose une isolation de processus similaire pour la VM, sans ce backend Linux. Les options `--timeout`, `--max-steps` et `--max-output-bytes` permettent de borner l’exécution et les flux de sortie ; l’environnement hérité est réduit au nécessaire. Sur les plateformes non Linux, seul le confinement applicatif reste disponible. **Le sandbox n’est pas un conteneur sécurisé** : pour du code hostile, utilisez une isolation externe adaptée. Consultez [la documentation de sécurité](docs/security.md).
 
 ### Fonctionnalités disponibles
 
@@ -170,13 +170,21 @@ Le validateur décode les instructions uniquement pour les vérifier. Il ne les 
 
 ```bash
 python3 -m pip install .
+ia --help
+ia-native --help
 ia --version
 ia-native --version
 ia examples/general.ia
 ia-native generate "Bonjour"
 ```
 
-L’installation ne nécessite aucune dépendance Python externe. Le mode `PYTHONPATH=src` reste disponible pour une utilisation directement depuis le dépôt. Consultez [le guide d’installation](docs/installation.md) et [la portabilité](docs/portability.md).
+Pour construire une wheel sans dépendance runtime :
+
+```bash
+python3 -m pip wheel --no-deps . --wheel-dir dist
+```
+
+L’installation ne nécessite aucune dépendance Python externe. Le mode `PYTHONPATH=src` reste disponible pour une utilisation directement depuis le dépôt. La CI vérifie également l’installation de la wheel et les deux commandes dans un environnement virtuel isolé. Consultez [le guide d’installation](docs/installation.md) et [la portabilité](docs/portability.md).
 
 ## Prérequis
 
@@ -241,11 +249,11 @@ PYTHONPATH=src python3 -m unittest discover -s tests -v
 PYTHONPATH=src python3 -m compileall -q src
 ```
 
-Les tests d’exécution sont ignorés sur les plateformes autres que Linux x86-64. Ils vérifient aussi le rejet des instructions inconnues, des appels système interdits, des adresses invalides et des messages invalides.
+Les tests d’exécution sont ignorés sur les plateformes autres que Linux x86-64. Ils vérifient aussi le rejet des instructions inconnues, des appels système interdits, des adresses invalides et des messages invalides. Consultez [la documentation performance et charge](docs/performance.md) pour les benchmarks, le profilage mémoire et les tests de charge.
 
 ## Open source
 
-Le projet est publié sous **licence MIT**. Consultez [LICENSE](LICENSE) pour les conditions d’utilisation, de modification et de redistribution.
+Le projet est publié sous **licence MIT**. Consultez [LICENSE](LICENSE) pour les conditions d’utilisation, de modification et de redistribution, [SECURITY.md](SECURITY.md) pour la divulgation responsable des vulnérabilités et [CHANGELOG.md](CHANGELOG.md) pour l’historique des versions.
 
 ## Contribuer
 

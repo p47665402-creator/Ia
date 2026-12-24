@@ -2,8 +2,8 @@
 
 ## Compatibilité
 
-- **Ia généraliste 0.1.0** : compatible avec Termux ARM 32 et 64 bits si Python 3.10 ou supérieur est disponible. L’interpréteur est écrit en Python et ne dépend pas de l’architecture du processeur.
-- **Ia Native 0.1.0** : limité à Linux x86-64. Il ne fonctionne pas sur Termux ARM 32 ou 64 bits.
+- **Ia généraliste 0.2.0** : compatible avec Termux ARM 32 et 64 bits si Python 3.10 ou supérieur est disponible. L’interpréteur est écrit en Python et ne dépend pas de l’architecture du processeur.
+- **Ia Native 0.2.0** : limité à Linux x86-64. Il ne fonctionne pas sur Termux ARM 32 ou 64 bits.
 
 ## Installation
 
@@ -24,7 +24,7 @@ python3 -m pip install .
 ia examples/general.ia
 ```
 
-Pour une exécution bornée, utilisez `--isolated`, `--timeout` et éventuellement `--max-steps`. Consultez [la documentation de sécurité](security.md) pour les limites exactes.
+Pour une exécution bornée, utilisez `--isolated`, `--timeout` et éventuellement `--max-steps`. Sous Linux, `--sandbox` utilise aussi namespaces et Landlock en fail-closed ; si le noyau Termux ne permet pas ces mécanismes, la commande échoue sans exécuter le programme. Consultez [la documentation de sécurité](security.md) pour les limites exactes et les risques résiduels.
 
 Vérifiez l’environnement :
 

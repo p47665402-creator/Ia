@@ -1,6 +1,8 @@
+import sys
 import unittest
+from unittest import mock
 
-from ia import Interpreter, Lexer, Parser, VM
+from ia import Interpreter, Lexer, Parser, VM, regex_runner
 from ia.compiler import compile_program
 from ia.errors import IaRuntimeError
 
@@ -53,6 +55,74 @@ class RegexSecurityTests(unittest.TestCase):
                 with self.assertRaises(IaRuntimeError) as context:
                     run(source, vm=vm)
                 self.assertIn("coûteuse", str(context.exception))
+
+    def test_invalid_pattern_is_reported_in_both_modes(self):
+        source = 'let regex = import "regex"; regex.match("[", "a");'
+        for vm in (False, True):
+            with self.subTest(vm=vm):
+                with self.assertRaises(IaRuntimeError) as context:
+                    run(source, vm=vm)
+                self.assertIn("invalide", str(context.exception))
+
+    def test_split_item_limit_is_enforced_in_both_modes(self):
+        source = (
+            'let regex = import "regex"; regex.split("", "'
+            + ("a" * (regex_runner.MAX_REGEX_SPLIT_ITEMS + 1))
+            + '");'
+        )
+        for vm in (False, True):
+            with self.subTest(vm=vm):
+                with self.assertRaises(IaRuntimeError) as context:
+                    run(source, vm=vm)
+                self.assertIn("volumineux", str(context.exception))
+
+    def test_nonfinite_timeout_is_rejected(self):
+        for timeout in (float("nan"), float("inf"), 0, -1):
+            with self.subTest(timeout=timeout):
+                with self.assertRaises(ValueError):
+                    regex_runner.execute_regex("match", "a", "a", timeout=timeout)
+
+    def test_repeated_results_are_cached_and_copied(self):
+        key = (None, "split", "^cache$", "cache", None)
+        with regex_runner._REGEX_CACHE_LOCK:
+            regex_runner._REGEX_CACHE.pop(key, None)
+        try:
+            with mock.patch.object(
+                regex_runner, "_execute_regex_uncached", return_value=["a", "b"]
+            ) as execute:
+                first = regex_runner.execute_regex("split", "^cache$", "cache")
+                first.append("changed")
+                second = regex_runner.execute_regex("split", "^cache$", "cache")
+            self.assertEqual(second, ["a", "b"])
+            self.assertEqual(execute.call_count, 1)
+        finally:
+            with regex_runner._REGEX_CACHE_LOCK:
+                regex_runner._REGEX_CACHE.pop(key, None)
+
+    def test_spawn_fallback_without_main_file(self):
+        with mock.patch.object(
+            regex_runner.multiprocessing,
+            "get_all_start_methods",
+            return_value=["spawn"],
+        ):
+            with mock.patch.object(
+                sys.modules["__main__"], "__file__", "<stdin>", create=True
+            ):
+                self.assertTrue(regex_runner.execute_regex("match", "a", "a"))
+
+    def test_spawn_fallback_enforces_timeout(self):
+        with mock.patch.object(
+            regex_runner.multiprocessing,
+            "get_all_start_methods",
+            return_value=["spawn"],
+        ):
+            with mock.patch.object(
+                sys.modules["__main__"], "__file__", "<stdin>", create=True
+            ):
+                with self.assertRaises(regex_runner.RegexTimeoutError):
+                    regex_runner.execute_regex(
+                        "search", "(a+)+$", "a" * 40 + "!"
+                    )
 
 
 if __name__ == "__main__":

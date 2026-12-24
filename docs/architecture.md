@@ -49,6 +49,6 @@ Ia Native est une chaîne distincte qui produit et exécute du code machine x86-
 ## Limites actuelles
 
 - Le vérificateur de types est progressif, pas complet.
-- `--sandbox` et `--isolated` ne remplacent pas une isolation système complète.
+- `--sandbox` utilise namespaces et Landlock en fail-closed sous Linux, mais ne remplace pas un conteneur complet ; `--isolated` ne fournit pas ce backend.
 - Le langage généraliste reste un socle en construction, pas un remplacement complet de C ou Python.
 - Le port natif ARM32/ARM64 reste à concevoir.

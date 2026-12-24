@@ -2,12 +2,12 @@ import struct
 from collections.abc import Sequence
 
 from .errors import ProgramGenerationError
-from .isa import EXIT_SYSCALL, STDOUT_FILENO, WRITE_SYSCALL
+from .isa import EXIT_SYSCALL, MAX_OUTPUT_BYTES, STDOUT_FILENO, WRITE_SYSCALL
 from .text import is_safe_text
 
 MAX_MESSAGES = 8
 MAX_MESSAGE_BYTES = 2048
-MAX_TOTAL_MESSAGE_BYTES = 8192
+MAX_TOTAL_MESSAGE_BYTES = MAX_OUTPUT_BYTES
 
 WRITE_BLOCK_BYTES = 24
 EXIT_AND_GUARD_BYTES = 14

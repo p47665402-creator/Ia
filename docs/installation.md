@@ -35,7 +35,7 @@ Le langage généraliste fonctionne avec Python 3.10 ou supérieur sur Termux AR
 ## Installation depuis une wheel
 
 ```bash
-python3 -m pip install dist/ia_language-0.1.0-py3-none-any.whl
+python3 -m pip install dist/ia_language-*.whl
 ```
 
 La wheel ne contient pas de dépendance d’exécution externe. Les exemples et la documentation restent dans le dépôt.

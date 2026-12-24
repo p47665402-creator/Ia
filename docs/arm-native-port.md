@@ -2,7 +2,7 @@
 
 ## Statut
 
-Le port natif ARM **n’est pas implémenté** dans la version 0.1.0. Ia Native produit et exécute uniquement du code machine x86-64 sur Linux x86-64.
+Le port natif ARM **n’est pas implémenté** dans la version 0.2.0. Ia Native produit et exécute uniquement du code machine x86-64 sur Linux x86-64.
 
 ## Dépendances x86-64 actuelles
 

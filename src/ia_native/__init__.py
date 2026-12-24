@@ -18,4 +18,4 @@ __all__ = [
     "run_validated",
     "validate_program",
 ]
-__version__ = "0.1.0"
+__version__ = "0.2.0"
