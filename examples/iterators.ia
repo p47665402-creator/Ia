@@ -1,0 +1,7 @@
+print zip([1, 2, 3], ["a", "b"]);
+print enumerate(["a", "b"]);
+print reverse([1, 2, 3]);
+print reverse("abc");
+print unique([1, 2, 1, 3, 2]);
+print starts_with("Ia Lang", "Ia");
+print ends_with("Ia Lang", "Lang");

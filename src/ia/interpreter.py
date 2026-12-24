@@ -198,6 +198,12 @@ class Interpreter:
             "trim": Builtin("trim", self._builtin_trim),
             "lower": Builtin("lower", self._builtin_lower),
             "upper": Builtin("upper", self._builtin_upper),
+            "zip": Builtin("zip", self._builtin_zip),
+            "enumerate": Builtin("enumerate", self._builtin_enumerate),
+            "reverse": Builtin("reverse", self._builtin_reverse),
+            "unique": Builtin("unique", self._builtin_unique),
+            "starts_with": Builtin("starts_with", self._builtin_starts_with),
+            "ends_with": Builtin("ends_with", self._builtin_ends_with),
             "push": Builtin("push", self._builtin_push),
             "pop": Builtin("pop", self._builtin_pop),
             "range": Builtin("range", self._builtin_range),
@@ -935,6 +941,52 @@ class Interpreter:
         self._arity("upper", arguments, line, 1)
         self._require_string(arguments[0], "upper", line)
         return arguments[0].upper()
+
+    def _builtin_zip(self, arguments: list[Any], line: int) -> list[list[Any]]:
+        self._arity("zip", arguments, line, 2)
+        first, second = arguments
+        if not isinstance(first, list) or not isinstance(second, list):
+            raise IaRuntimeError(f"'zip' attend deux tableaux (ligne {line})")
+        return [[left, right] for left, right in zip(first, second)]
+
+    def _builtin_enumerate(self, arguments: list[Any], line: int) -> list[list[Any]]:
+        self._arity("enumerate", arguments, line, 1)
+        if not isinstance(arguments[0], list):
+            raise IaRuntimeError(f"'enumerate' attend un tableau (ligne {line})")
+        return [[index, value] for index, value in enumerate(arguments[0])]
+
+    def _builtin_reverse(self, arguments: list[Any], line: int) -> Any:
+        self._arity("reverse", arguments, line, 1)
+        value = arguments[0]
+        if isinstance(value, list):
+            return list(reversed(value))
+        if isinstance(value, str):
+            return value[::-1]
+        raise IaRuntimeError(f"'reverse' attend un tableau ou une chaîne (ligne {line})")
+
+    def _builtin_unique(self, arguments: list[Any], line: int) -> list[Any]:
+        self._arity("unique", arguments, line, 1)
+        if not isinstance(arguments[0], list):
+            raise IaRuntimeError(f"'unique' attend un tableau (ligne {line})")
+        result = []
+        for value in arguments[0]:
+            if not any(self._equal(value, existing) for existing in result):
+                result.append(value)
+        return result
+
+    def _builtin_starts_with(self, arguments: list[Any], line: int) -> bool:
+        self._arity("starts_with", arguments, line, 2)
+        text, prefix = arguments
+        self._require_string(text, "starts_with", line)
+        self._require_string(prefix, "starts_with", line)
+        return text.startswith(prefix)
+
+    def _builtin_ends_with(self, arguments: list[Any], line: int) -> bool:
+        self._arity("ends_with", arguments, line, 2)
+        text, suffix = arguments
+        self._require_string(text, "ends_with", line)
+        self._require_string(suffix, "ends_with", line)
+        return text.endswith(suffix)
 
     def _builtin_len(self, arguments: list[Any], line: int) -> int:
         self._arity("len", arguments, line, 1)
