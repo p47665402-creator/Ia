@@ -9,6 +9,14 @@ KEYWORDS = {
     "else": "ELSE",
     "while": "WHILE",
     "for": "FOR",
+    "in": "IN",
+    "class": "CLASS",
+    "extends": "EXTENDS",
+    "this": "THIS",
+    "try": "TRY",
+    "catch": "CATCH",
+    "finally": "FINALLY",
+    "throw": "THROW",
     "return": "RETURN",
     "break": "BREAK",
     "continue": "CONTINUE",
@@ -36,6 +44,7 @@ SINGLE_CHAR_TOKENS = {
     ",": "COMMA",
     ";": "SEMICOLON",
     ":": "COLON",
+    ".": "DOT",
 }
 
 

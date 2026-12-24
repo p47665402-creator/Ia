@@ -48,6 +48,30 @@ class Builtin:
     function: Callable[[list[Any], int], Any]
 
 
+@dataclass
+class ClassValue:
+    name: str
+    superclass: ClassValue | None
+    methods: dict[str, Function]
+
+
+@dataclass
+class Instance:
+    klass: ClassValue
+    fields: dict[str, Any]
+
+
+@dataclass
+class BoundMethod:
+    instance: Instance
+    function: Function
+
+
+class ThrowSignal(Exception):
+    def __init__(self, value: Any):
+        self.value = value
+
+
 class ReturnSignal(Exception):
     def __init__(self, value: Any):
         self.value = value
@@ -91,6 +115,12 @@ def format_value(value: Any) -> str:
         return f"<fn {value.name}>"
     if isinstance(value, Builtin):
         return f"<builtin {value.name}>"
+    if isinstance(value, ClassValue):
+        return f"<class {value.name}>"
+    if isinstance(value, Instance):
+        return f"<{value.klass.name} instance>"
+    if isinstance(value, BoundMethod):
+        return f"<method {value.function.name}>"
     return str(value)
 
 
@@ -116,8 +146,13 @@ class Interpreter:
         self.function_depth = 0
         self.loop_depth = 0
         self._install_builtins()
-        for statement in statements:
-            self._execute(statement, self.globals)
+        try:
+            for statement in statements:
+                self._execute(statement, self.globals)
+        except ThrowSignal as signal:
+            raise IaRuntimeError(
+                f"Exception non capturée: {format_value(signal.value)}"
+            ) from signal
         return list(self.output)
 
     def _install_builtins(self) -> None:
@@ -168,6 +203,25 @@ class Interpreter:
                 ),
             )
             return
+        if isinstance(statement, nodes.ClassDeclaration):
+            superclass = None
+            if statement.superclass is not None:
+                superclass = self._evaluate(statement.superclass, environment)
+                if not isinstance(superclass, ClassValue):
+                    raise IaRuntimeError(
+                        f"La superclasse doit être une classe (ligne {statement.line})"
+                    )
+            methods = {
+                method.name: Function(
+                    method.name, method.parameters, method.body, environment
+                )
+                for method in statement.methods
+            }
+            environment.define(
+                statement.name,
+                ClassValue(statement.name, superclass, methods),
+            )
+            return
         if isinstance(statement, nodes.IfStatement):
             condition = self._evaluate(statement.condition, environment)
             if is_truthy(condition):
@@ -181,6 +235,11 @@ class Interpreter:
         if isinstance(statement, nodes.ForStatement):
             self._execute_for(statement, environment)
             return
+        if isinstance(statement, nodes.TryStatement):
+            self._execute_try(statement, environment)
+            return
+        if isinstance(statement, nodes.ThrowStatement):
+            raise ThrowSignal(self._evaluate(statement.value, environment))
         if isinstance(statement, nodes.ReturnStatement):
             if self.function_depth == 0:
                 raise IaRuntimeError(
@@ -253,6 +312,32 @@ class Interpreter:
         finally:
             self.loop_depth -= 1
 
+    def _execute_try(
+        self, statement: nodes.TryStatement, environment: Environment
+    ) -> None:
+        try:
+            try:
+                self._execute(statement.body, environment)
+            except ThrowSignal as signal:
+                if statement.catch_body is None:
+                    raise
+                catch_environment = Environment(environment)
+                catch_environment.define(
+                    statement.catch_name or "error", signal.value
+                )
+                self._execute(statement.catch_body, catch_environment)
+            except IaRuntimeError as error:
+                if statement.catch_body is None:
+                    raise
+                catch_environment = Environment(environment)
+                catch_environment.define(
+                    statement.catch_name or "error", str(error)
+                )
+                self._execute(statement.catch_body, catch_environment)
+        finally:
+            if statement.finally_body is not None:
+                self._execute(statement.finally_body, environment)
+
     def _evaluate(self, expression: nodes.Expression, environment: Environment) -> Any:
         if isinstance(expression, nodes.Literal):
             return expression.value
@@ -260,6 +345,8 @@ class Interpreter:
             return environment.get(expression.name, expression.line)
         if isinstance(expression, nodes.ArrayLiteral):
             return [self._evaluate(item, environment) for item in expression.items]
+        if isinstance(expression, nodes.ComprehensionExpression):
+            return self._comprehension(expression, environment)
         if isinstance(expression, nodes.DictionaryLiteral):
             result = {}
             for key_expression, value_expression in expression.entries:
@@ -272,6 +359,10 @@ class Interpreter:
                         f"Clé de dictionnaire non hachable (ligne {expression.line})"
                     ) from error
             return result
+        if isinstance(expression, nodes.FunctionExpression):
+            return Function(
+                "<anonymous>", expression.parameters, expression.body, environment
+            )
         if isinstance(expression, nodes.UnaryExpression):
             return self._unary(expression, environment)
         if isinstance(expression, nodes.BinaryExpression):
@@ -284,7 +375,119 @@ class Interpreter:
                 self._evaluate(expression.index, environment),
                 expression.line,
             )
+        if isinstance(expression, nodes.GetPropertyExpression):
+            return self._get_property(
+                self._evaluate(expression.object, environment),
+                expression.name,
+                expression.line,
+            )
         raise IaRuntimeError("Expression inconnue")
+
+    def _comprehension(
+        self, expression: nodes.ComprehensionExpression, environment: Environment
+    ) -> list[Any]:
+        iterable = self._evaluate(expression.iterable, environment)
+        if isinstance(iterable, dict):
+            values = list(iterable.keys())
+        elif isinstance(iterable, (list, str)):
+            values = iterable
+        else:
+            raise IaRuntimeError(
+                f"Comprehension sur une valeur non itérable (ligne {expression.line})"
+            )
+        result = []
+        for value in values:
+            iteration_environment = Environment(environment)
+            iteration_environment.define(expression.name, value)
+            if expression.condition is not None and not is_truthy(
+                self._evaluate(expression.condition, iteration_environment)
+            ):
+                continue
+            result.append(self._evaluate(expression.value, iteration_environment))
+        return result
+
+    def _get_property(self, object_value: Any, name: str, line: int) -> Any:
+        if isinstance(object_value, Instance):
+            if name in object_value.fields:
+                return object_value.fields[name]
+            method = self._find_method(object_value.klass, name)
+            if method is not None:
+                return BoundMethod(object_value, method)
+            raise IaRuntimeError(
+                f"Propriété inconnue '{name}' (ligne {line})"
+            )
+        if isinstance(object_value, dict):
+            if name not in object_value:
+                raise IaRuntimeError(
+                    f"Clé inconnue '{name}' (ligne {line})"
+                )
+            return object_value[name]
+        raise IaRuntimeError(f"Propriété inaccessible (ligne {line})")
+
+    def _set_property(
+        self, object_value: Any, name: str, value: Any, line: int
+    ) -> None:
+        if isinstance(object_value, Instance):
+            object_value.fields[name] = value
+            return
+        if isinstance(object_value, dict):
+            object_value[name] = value
+            return
+        raise IaRuntimeError(f"Affectation de propriété impossible (ligne {line})")
+
+    def _find_method(
+        self, klass: ClassValue, name: str
+    ) -> Function | None:
+        current: ClassValue | None = klass
+        while current is not None:
+            if name in current.methods:
+                return current.methods[name]
+            current = current.superclass
+        return None
+
+    def _construct(
+        self, klass: ClassValue, arguments: list[Any], line: int
+    ) -> Instance:
+        instance = Instance(klass, {})
+        initializer = self._find_method(klass, "init")
+        if initializer is None:
+            if arguments:
+                raise IaRuntimeError(
+                    f"La classe '{klass.name}' n’a pas de constructeur (ligne {line})"
+                )
+            return instance
+        self._invoke_function(initializer, arguments, line, instance)
+        return instance
+
+    def _invoke_function(
+        self,
+        function: Function,
+        arguments: list[Any],
+        line: int,
+        instance: Instance | None = None,
+    ) -> Any:
+        if len(arguments) != len(function.parameters):
+            raise IaRuntimeError(
+                f"La fonction '{function.name}' attend {len(function.parameters)} "
+                f"argument(s), reçu {len(arguments)} (ligne {line})"
+            )
+        local = Environment(function.closure)
+        if instance is not None:
+            local.define("this", instance)
+        for name, value in zip(function.parameters, arguments):
+            local.define(name, value)
+        previous_loop_depth = self.loop_depth
+        self.loop_depth = 0
+        self.function_depth += 1
+        try:
+            try:
+                self._execute_block(function.body, local)
+            except ReturnSignal as signal:
+                return signal.value
+            return None
+        finally:
+            self.function_depth -= 1
+            self.loop_depth = previous_loop_depth
 
     def _unary(
         self, expression: nodes.UnaryExpression, environment: Environment
@@ -354,28 +557,15 @@ class Interpreter:
         ]
         if isinstance(callee, Builtin):
             return callee.function(arguments, expression.line)
-        if not isinstance(callee, Function):
-            raise IaRuntimeError(f"Appel non callable (ligne {expression.line})")
-        if len(arguments) != len(callee.parameters):
-            raise IaRuntimeError(
-                f"La fonction '{callee.name}' attend {len(callee.parameters)} "
-                f"argument(s), reçu {len(arguments)} (ligne {expression.line})"
+        if isinstance(callee, ClassValue):
+            return self._construct(callee, arguments, expression.line)
+        if isinstance(callee, BoundMethod):
+            return self._invoke_function(
+                callee.function, arguments, expression.line, callee.instance
             )
-        local = Environment(callee.closure)
-        for name, value in zip(callee.parameters, arguments):
-            local.define(name, value)
-        previous_loop_depth = self.loop_depth
-        self.loop_depth = 0
-        self.function_depth += 1
-        try:
-            try:
-                self._execute_block(callee.body, local)
-            except ReturnSignal as signal:
-                return signal.value
-            return None
-        finally:
-            self.function_depth -= 1
-            self.loop_depth = previous_loop_depth
+        if isinstance(callee, Function):
+            return self._invoke_function(callee, arguments, expression.line)
+        raise IaRuntimeError(f"Appel non callable (ligne {expression.line})")
 
     def _index(self, object_value: Any, index: Any, line: int) -> Any:
         if isinstance(object_value, dict):
@@ -402,6 +592,10 @@ class Interpreter:
     ) -> None:
         if isinstance(target, nodes.Variable):
             environment.assign(target.name, value, target.line)
+            return
+        if isinstance(target, nodes.GetPropertyExpression):
+            object_value = self._evaluate(target.object, environment)
+            self._set_property(object_value, target.name, value, target.line)
             return
         if not isinstance(target, nodes.IndexExpression):
             raise IaRuntimeError("Cible d’affectation invalide")
@@ -444,7 +638,8 @@ class Interpreter:
     def _equal(left: Any, right: Any) -> bool:
         if Interpreter._is_number(left) and Interpreter._is_number(right):
             return left == right
-        if isinstance(left, (Function, Builtin)) or isinstance(right, (Function, Builtin)):
+        identity_types = (Function, Builtin, ClassValue, Instance, BoundMethod)
+        if isinstance(left, identity_types) or isinstance(right, identity_types):
             return left is right
         if type(left) is not type(right):
             return False
@@ -592,6 +787,12 @@ class Interpreter:
             return "array"
         if isinstance(value, dict):
             return "dictionary"
+        if isinstance(value, ClassValue):
+            return "class"
+        if isinstance(value, Instance):
+            return "object"
+        if isinstance(value, BoundMethod):
+            return "function"
         if isinstance(value, Function):
             return "function"
         if isinstance(value, Builtin):

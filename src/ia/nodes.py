@@ -31,6 +31,15 @@ class ArrayLiteral(Expression):
 
 
 @dataclass(frozen=True)
+class ComprehensionExpression(Expression):
+    value: Expression
+    name: str
+    iterable: Expression
+    condition: Expression | None
+    line: int
+
+
+@dataclass(frozen=True)
 class DictionaryLiteral(Expression):
     entries: tuple[tuple[Expression, Expression], ...]
     line: int
@@ -62,6 +71,13 @@ class CallExpression(Expression):
 class IndexExpression(Expression):
     object: Expression
     index: Expression
+    line: int
+
+
+@dataclass(frozen=True)
+class GetPropertyExpression(Expression):
+    object: Expression
+    name: str
     line: int
 
 
@@ -98,10 +114,25 @@ class BlockStatement(Statement):
 
 
 @dataclass(frozen=True)
+class FunctionExpression(Expression):
+    parameters: tuple[str, ...]
+    body: BlockStatement
+    line: int
+
+
+@dataclass(frozen=True)
 class FunctionDeclaration(Statement):
     name: str
     parameters: tuple[str, ...]
     body: BlockStatement
+    line: int
+
+
+@dataclass(frozen=True)
+class ClassDeclaration(Statement):
+    name: str
+    superclass: Expression | None
+    methods: tuple[FunctionDeclaration, ...]
     line: int
 
 
@@ -126,6 +157,21 @@ class ForStatement(Statement):
     condition: Expression
     increment: Expression | AssignStatement | None
     body: Statement
+    line: int
+
+
+@dataclass(frozen=True)
+class TryStatement(Statement):
+    body: Statement
+    catch_name: str | None
+    catch_body: Statement | None
+    finally_body: Statement | None
+    line: int
+
+
+@dataclass(frozen=True)
+class ThrowStatement(Statement):
+    value: Expression
     line: int
 
 
