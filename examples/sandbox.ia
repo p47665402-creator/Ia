@@ -1,0 +1,3 @@
+let files = import "files";
+files.write("note.txt", "Bonjour depuis le sandbox");
+print files.read("note.txt");

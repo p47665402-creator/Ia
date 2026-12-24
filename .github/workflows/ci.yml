@@ -35,6 +35,8 @@ jobs:
         run: PYTHONPATH=src python3 -m ia --lint examples/type_annotations.ia
       - name: Trace general language example
         run: PYTHONPATH=src python3 -m ia --trace examples/general.ia
+      - name: Run sandbox example
+        run: PYTHONPATH=src python3 -m ia --sandbox examples/sandbox.ia
       - name: Run general language example
         run: PYTHONPATH=src python3 -m ia examples/general.ia
       - name: Run extended language example

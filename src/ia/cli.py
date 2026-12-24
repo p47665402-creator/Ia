@@ -1,5 +1,7 @@
 import argparse
 import sys
+import tempfile
+from contextlib import ExitStack
 from pathlib import Path
 
 from .checker import TypeChecker
@@ -30,6 +32,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Affiche les instructions exécutées sur stderr",
     )
+    parser.add_argument(
+        "--sandbox",
+        action="store_true",
+        help="Confine les fichiers et les imports dans un répertoire temporaire",
+    )
     parser.add_argument("source", help="Chemin du fichier .ia à exécuter")
     args = parser.parse_args(argv)
     try:
@@ -59,11 +66,17 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
             print("Aucune erreur de type détectée.")
             return 0
-        output = Interpreter(
-            base_dir=source_path.resolve().parent,
-            root_dir=Path.cwd(),
-            trace_stream=sys.stderr if args.trace else None,
-        ).interpret(statements)
+        with ExitStack() as stack:
+            base_dir = source_path.resolve().parent
+            root_dir = Path.cwd()
+            if args.sandbox:
+                root_dir = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+                base_dir = root_dir
+            output = Interpreter(
+                base_dir=base_dir,
+                root_dir=root_dir,
+                trace_stream=sys.stderr if args.trace else None,
+            ).interpret(statements)
     except (OSError, IaError) as error:
         print(f"ia: {error}", file=sys.stderr)
         return 1
