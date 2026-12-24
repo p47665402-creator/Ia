@@ -11,6 +11,7 @@ from datetime import date as pydate
 from datetime import datetime as pydatetime
 from datetime import timedelta as pytimedelta
 from datetime import timezone as pytimezone
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, TextIO
 
@@ -811,7 +812,7 @@ class Interpreter:
         raise IaRuntimeError("Expression inconnue")
 
     def _load_module(self, import_path: str, line: int) -> dict[str, Any]:
-        if import_path in {"json", "files", "regex", "dates"}:
+        if import_path in {"json", "files", "regex", "dates", "math"}:
             return self._load_standard_module(import_path)
         candidate = (self.base_dir / import_path).resolve()
         try:
@@ -884,6 +885,71 @@ class Interpreter:
                 "parse": Builtin("dates.parse", self._builtin_dates_parse),
                 "add_days": Builtin("dates.add_days", self._builtin_dates_add_days),
             }
+        elif name == "math":
+            module: dict[str, Any] = {
+                "pi": pymath.pi,
+                "e": pymath.e,
+                "tau": pymath.tau,
+            }
+            unary_functions = {
+                "abs": abs,
+                "sqrt": pymath.sqrt,
+                "ceil": pymath.ceil,
+                "floor": pymath.floor,
+                "trunc": pymath.trunc,
+                "round": round,
+                "sin": pymath.sin,
+                "cos": pymath.cos,
+                "tan": pymath.tan,
+                "asin": pymath.asin,
+                "acos": pymath.acos,
+                "atan": pymath.atan,
+                "sinh": pymath.sinh,
+                "cosh": pymath.cosh,
+                "tanh": pymath.tanh,
+                "asinh": pymath.asinh,
+                "acosh": pymath.acosh,
+                "atanh": pymath.atanh,
+                "exp": pymath.exp,
+                "expm1": pymath.expm1,
+                "log1p": pymath.log1p,
+                "log2": pymath.log2,
+                "log10": pymath.log10,
+                "degrees": pymath.degrees,
+                "radians": pymath.radians,
+                "isfinite": pymath.isfinite,
+                "isinf": pymath.isinf,
+                "isnan": pymath.isnan,
+                "is_finite": pymath.isfinite,
+                "is_inf": pymath.isinf,
+                "is_nan": pymath.isnan,
+            }
+            for function_name, function in unary_functions.items():
+                module[function_name] = Builtin(
+                    f"math.{function_name}",
+                    partial(self._math_unary, function_name, function),
+                )
+            binary_functions = {
+                "atan2": pymath.atan2,
+                "pow": pymath.pow,
+                "fmod": pymath.fmod,
+                "remainder": pymath.remainder,
+                "copysign": pymath.copysign,
+            }
+            for function_name, function in binary_functions.items():
+                module[function_name] = Builtin(
+                    f"math.{function_name}",
+                    partial(self._math_binary, function_name, function),
+                )
+            module["log"] = Builtin("math.log", self._math_log)
+            module["hypot"] = Builtin("math.hypot", self._math_hypot)
+            module["factorial"] = Builtin("math.factorial", self._math_factorial)
+            module["gcd"] = Builtin(
+                "math.gcd", partial(self._math_integer_binary, "gcd", pymath.gcd)
+            )
+            module["lcm"] = Builtin(
+                "math.lcm", partial(self._math_integer_binary, "lcm", pymath.lcm)
+            )
         else:
             raise IaRuntimeError(f"Module standard inconnu '{name}'")
         self.standard_module_cache[name] = module
@@ -1336,6 +1402,11 @@ class Interpreter:
             raise IaRuntimeError(f"Entier attendu pour un index (ligne {line})")
 
     @staticmethod
+    def _require_math_integer(value: Any, line: int) -> None:
+        if not isinstance(value, int) or isinstance(value, bool):
+            raise IaRuntimeError(f"Entier attendu (ligne {line})")
+
+    @staticmethod
     def _arity(
         name: str,
         arguments: list[Any],
@@ -1395,6 +1466,94 @@ class Interpreter:
         except (ValueError, OverflowError) as error:
             raise IaRuntimeError(
                 f"Racine carrée impossible (ligne {line})"
+            ) from error
+
+    def _math_unary(
+        self,
+        name: str,
+        function: Callable[[Any], Any],
+        arguments: list[Any],
+        line: int,
+    ) -> Any:
+        self._arity(f"math.{name}", arguments, line, 1)
+        value = arguments[0]
+        self._require_number(value, line)
+        try:
+            return function(value)
+        except (ValueError, OverflowError, ZeroDivisionError) as error:
+            raise IaRuntimeError(
+                f"Opération mathématique '{name}' impossible (ligne {line})"
+            ) from error
+
+    def _math_binary(
+        self,
+        name: str,
+        function: Callable[..., Any],
+        arguments: list[Any],
+        line: int,
+    ) -> Any:
+        self._arity(f"math.{name}", arguments, line, 2)
+        for value in arguments:
+            self._require_number(value, line)
+        try:
+            return function(*arguments)
+        except (ValueError, OverflowError, ZeroDivisionError) as error:
+            raise IaRuntimeError(
+                f"Opération mathématique '{name}' impossible (ligne {line})"
+            ) from error
+
+    def _math_log(self, arguments: list[Any], line: int) -> float:
+        self._arity("math.log", arguments, line, 1, 2)
+        value = arguments[0]
+        self._require_number(value, line)
+        try:
+            if len(arguments) == 1:
+                return pymath.log(value)
+            base = arguments[1]
+            self._require_number(base, line)
+            return pymath.log(value, base)
+        except (ValueError, OverflowError, ZeroDivisionError) as error:
+            raise IaRuntimeError(
+                f"Opération mathématique 'log' impossible (ligne {line})"
+            ) from error
+
+    def _math_hypot(self, arguments: list[Any], line: int) -> float:
+        self._arity("math.hypot", arguments, line, 1)
+        for value in arguments:
+            self._require_number(value, line)
+        try:
+            return pymath.hypot(*arguments)
+        except (ValueError, OverflowError) as error:
+            raise IaRuntimeError(
+                f"Opération mathématique 'hypot' impossible (ligne {line})"
+            ) from error
+
+    def _math_factorial(self, arguments: list[Any], line: int) -> int:
+        self._arity("math.factorial", arguments, line, 1)
+        value = arguments[0]
+        self._require_math_integer(value, line)
+        try:
+            return pymath.factorial(value)
+        except (ValueError, OverflowError) as error:
+            raise IaRuntimeError(
+                f"Opération mathématique 'factorial' impossible (ligne {line})"
+            ) from error
+
+    def _math_integer_binary(
+        self,
+        name: str,
+        function: Callable[..., int],
+        arguments: list[Any],
+        line: int,
+    ) -> int:
+        self._arity(f"math.{name}", arguments, line, 2)
+        for value in arguments:
+            self._require_math_integer(value, line)
+        try:
+            return function(*arguments)
+        except (ValueError, OverflowError) as error:
+            raise IaRuntimeError(
+                f"Opération mathématique '{name}' impossible (ligne {line})"
             ) from error
 
     def _require_callable(self, value: Any, line: int) -> None:
