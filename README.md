@@ -38,6 +38,12 @@ PYTHONPATH=src python3 -m ia examples/extended.ia
 
 Le langage généraliste nécessite Python 3.10 ou supérieur et aucune dépendance externe. Il s’agit d’un socle généraliste en construction, pas encore d’un remplacement complet de C ou Python.
 
+### Termux ARM 32 et 64 bits
+
+Le langage généraliste peut être utilisé sur Termux ARM avec Python 3.10 ou supérieur. Consultez le [guide Termux](docs/termux.md) pour l’installation et les commandes.
+
+Ia Native reste limité à Linux x86-64. L’analyse du port natif vers ARM 32 et AArch64 est disponible dans [arm-native-port.md](docs/arm-native-port.md).
+
 ## Ia Native
 
 Ia Native est un prototype complet d’exécution de code machine x86-64 produit directement par une IA, sans interpréteur ni compilateur. Le projet est limité à Linux x86-64 et à un sous-ensemble volontairement très restreint d’instructions et d’appels système.
