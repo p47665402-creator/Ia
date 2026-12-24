@@ -1,0 +1,55 @@
+// Exemple d'annotations de types en Ia
+
+// Variables avec types
+let age: int = 25;
+let name: string = "Alice";
+let pi: float = 3.14159;
+let is_student: bool = true;
+let scores: array = [90, 85, 92];
+let user: dictionary = {"name": "Bob", "age": 30};
+
+print "Âge: " + str(age);
+print "Nom: " + name;
+print "Pi: " + str(pi);
+print "Étudiant: " + str(is_student);
+print "Scores: " + str(scores);
+print "Utilisateur: " + str(user);
+
+// Fonction avec types de paramètres et type de retour
+fn add(a: int, b: int): int {
+    return a + b;
+}
+
+fn greet(name: string): string {
+    return "Bonjour, " + name + "!";
+}
+
+fn is_adult(age: int): bool {
+    return age >= 18;
+}
+
+print "2 + 3 = " + str(add(2, 3));
+print greet("Ia");
+print "Adulte: " + str(is_adult(25));
+
+// Classe avec méthodes typées
+class Calculator {
+    fn multiply(a: int, b: int): int {
+        return a * b;
+    }
+
+    fn divide(a: float, b: float): float {
+        return a / b;
+    }
+}
+
+let calc = Calculator();
+print "5 * 4 = " + str(calc.multiply(5, 4));
+print "10 / 2 = " + str(calc.divide(10.0, 2.0));
+
+// Fonction anonyme avec types
+let square = fn(x: int): int {
+    return x * x;
+};
+
+print "5² = " + str(square(5));
