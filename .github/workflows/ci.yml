@@ -57,6 +57,8 @@ jobs:
         run: PYTHONPATH=src python3 -m ia examples/generators.ia
       - name: Run standard library example
         run: PYTHONPATH=src python3 -m ia examples/stdlib.ia
+      - name: Run math module example
+        run: PYTHONPATH=src python3 -m ia examples/math_module.ia
       - name: Run advanced classes example
         run: PYTHONPATH=src python3 -m ia examples/advanced_classes.ia
       - name: Run custom exceptions example

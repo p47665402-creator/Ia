@@ -31,6 +31,7 @@ PYTHONPATH=src python3 -m ia examples/type_annotations.ia
 PYTHONPATH=src python3 -m ia examples/sets_tuples.ia
 PYTHONPATH=src python3 -m ia examples/generators.ia
 PYTHONPATH=src python3 -m ia examples/stdlib.ia
+PYTHONPATH=src python3 -m ia examples/math_module.ia
 PYTHONPATH=src python3 -m ia examples/advanced_classes.ia
 PYTHONPATH=src python3 -m ia examples/custom_exceptions.ia
 PYTHONPATH=src python3 -m ia examples/dict_comprehension.ia
@@ -38,7 +39,7 @@ PYTHONPATH=src python3 -m ia --sandbox examples/sandbox.ia
 PYTHONPATH=src python3 -m ia --debug examples/debugger.ia
 ```
 
-L’exemple `sum.ia` demande deux entiers au clavier et affiche leur somme. L’exemple `module_demo.ia` illustre les imports, les exports et les fonctions mathématiques. Les exemples `collections.ia`, `iterators.ia` et `for_in.ia` illustrent les collections, les chaînes et l’itération. L’exemple `type_annotations.ia` illustre les annotations de types. L’exemple `sets_tuples.ia` illustre les tuples et les sets. L’exemple `generators.ia` illustre les generators paresseux avec `yield`. L’exemple `stdlib.ia` illustre les modules standard. L’exemple `advanced_classes.ia` illustre `super`, les interfaces et les classes abstraites. L’exemple `custom_exceptions.ia` illustre les exceptions personnalisées. L’exemple `dict_comprehension.ia` illustre les comprehensions de dictionnaires. L’exemple `sandbox.ia` illustre le mode restreint avec le module fichiers. L’exemple `debugger.ia` illustre l’exécution pas à pas avec le débogueur.
+L’exemple `sum.ia` demande deux entiers au clavier et affiche leur somme. L’exemple `module_demo.ia` illustre les imports, les exports et les fonctions mathématiques. Les exemples `collections.ia`, `iterators.ia` et `for_in.ia` illustrent les collections, les chaînes et l’itération. L’exemple `type_annotations.ia` illustre les annotations de types. L’exemple `sets_tuples.ia` illustre les tuples et les sets. L’exemple `generators.ia` illustre les generators paresseux avec `yield`. L’exemple `stdlib.ia` illustre les modules standard. L’exemple `math_module.ia` illustre les constantes et les fonctions du module `math`. L’exemple `advanced_classes.ia` illustre `super`, les interfaces et les classes abstraites. L’exemple `custom_exceptions.ia` illustre les exceptions personnalisées. L’exemple `dict_comprehension.ia` illustre les comprehensions de dictionnaires. L’exemple `sandbox.ia` illustre le mode restreint avec le module fichiers. L’exemple `debugger.ia` illustre l’exécution pas à pas avec le débogueur.
 
 ### Vérification statique des types
 
@@ -110,6 +111,15 @@ Le langage généraliste nécessite Python 3.10 ou supérieur et aucune dépenda
 - `import "files"` : `read(path)`, `write(path, content)` et `exists(path)` ;
 - `import "regex"` : `match`, `search`, `replace` et `split` ;
 - `import "dates"` : `now()` et `today()` en UTC, `parse(text)` et `add_days(date, days)`.
+- `import "math"` : constantes `pi`, `e` et `tau`, avec :
+  - arrondissement et valeur absolue : `abs`, `sqrt`, `ceil`, `floor`, `trunc`, `round` ;
+  - trigonométrie : `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `degrees`, `radians` ;
+  - fonctions hyperboliques : `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh` ;
+  - exponentielles et logarithmes : `exp`, `expm1`, `log`, `log1p`, `log2`, `log10`, `pow` ;
+  - entiers, distances et signes : `factorial`, `gcd`, `lcm`, `hypot`, `fmod`, `remainder`, `copysign` ;
+  - prédicats : `isfinite`, `isinf`, `isnan`, aussi accessibles sous les alias `is_finite`, `is_inf`, `is_nan`.
+
+`math.log` accepte une valeur seule ou une valeur et une base. Les opérations avec des arguments invalides ou hors de leur domaine produisent une erreur Ia.
 
 Les chemins de `files` sont résolus depuis la racine du projet et ne peuvent pas en sortir. Les clés des dictionnaires convertis en JSON doivent être des chaînes.
 
