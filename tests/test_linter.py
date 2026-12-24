@@ -9,11 +9,13 @@ from ia.cli import main
 from ia.linter import Linter
 
 
-def lint(source, include_unused_functions=False):
+def lint(source, include_unused_functions=False, include_constant_conditions=False):
     statements = Parser(Lexer(source).tokenize()).parse()
     issues = Linter().lint(statements)
     if not include_unused_functions:
         issues = [issue for issue in issues if issue.code != "UNUSED_FUNCTION"]
+    if not include_constant_conditions:
+        issues = [issue for issue in issues if issue.code != "CONSTANT_CONDITION"]
     return issues
 
 
@@ -121,6 +123,20 @@ class LinterTests(unittest.TestCase):
 
     def test_class_methods_are_not_reported_as_module_functions(self):
         self.assertEqual(lint("class A { fn helper() { } }"), [])
+
+    def test_constant_if_condition_is_reported(self):
+        issues = lint('if (true) { print "x"; }', include_constant_conditions=True)
+        self.assertEqual(len(issues), 1)
+        self.assertEqual(issues[0].code, "CONSTANT_CONDITION")
+
+    def test_constant_while_condition_is_reported(self):
+        issues = lint('while (false) { print "x"; }', include_constant_conditions=True)
+        self.assertEqual(len(issues), 1)
+        self.assertEqual(issues[0].code, "CONSTANT_CONDITION")
+
+    def test_dynamic_and_numeric_conditions_are_accepted(self):
+        self.assertEqual(lint('let x = true; if (x) { print "x"; }'), [])
+        self.assertEqual(lint('if (1) { print "x"; }'), [])
 
     def test_cli_lint_accepts_clean_program(self):
         with tempfile.TemporaryDirectory() as directory:
