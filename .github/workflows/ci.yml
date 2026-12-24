@@ -43,6 +43,8 @@ jobs:
         run: PYTHONPATH=src python3 -m ia examples/for_in.ia
       - name: Run sets and tuples example
         run: PYTHONPATH=src python3 -m ia examples/sets_tuples.ia
+      - name: Run generators example
+        run: PYTHONPATH=src python3 -m ia examples/generators.ia
       - name: Run interactive sum example
         run: printf '12\n8\n' | PYTHONPATH=src python3 -m ia examples/sum.ia
       - name: Run native example

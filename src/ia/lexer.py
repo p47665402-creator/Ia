@@ -19,6 +19,7 @@ KEYWORDS = {
     "catch": "CATCH",
     "finally": "FINALLY",
     "throw": "THROW",
+    "yield": "YIELD",
     "return": "RETURN",
     "break": "BREAK",
     "continue": "CONTINUE",
