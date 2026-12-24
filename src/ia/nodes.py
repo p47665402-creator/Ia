@@ -31,6 +31,18 @@ class ArrayLiteral(Expression):
 
 
 @dataclass(frozen=True)
+class TupleLiteral(Expression):
+    items: tuple[Expression, ...]
+    line: int
+
+
+@dataclass(frozen=True)
+class SetLiteral(Expression):
+    items: tuple[Expression, ...]
+    line: int
+
+
+@dataclass(frozen=True)
 class ComprehensionExpression(Expression):
     value: Expression
     name: str

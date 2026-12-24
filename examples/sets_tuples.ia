@@ -1,0 +1,27 @@
+// Les tuples sont ordonnés et immuables.
+let point = (10, 20);
+print point;
+print point[0];
+print len(point);
+
+let names = tuple(["Ia", "langage"]);
+for (let name in names) {
+  print name;
+}
+
+// Les sets ne contiennent pas de doublons.
+let unique = {1, 2, 2, 3};
+print unique;
+add(unique, 4);
+add(unique, 4);
+remove(unique, 1);
+print unique;
+print contains(unique, 3);
+
+let empty = set();
+print empty;
+
+let typed_tuple: tuple = (1, 2);
+let typed_set: set = {5, 6};
+print type(typed_tuple);
+print type(typed_set);
