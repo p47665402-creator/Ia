@@ -7,6 +7,7 @@ from contextlib import ExitStack
 from pathlib import Path
 
 from .checker import TypeChecker
+from .child_process import python_command
 from .compiler import compile_program, disassemble
 from .debugger import Debugger, DebuggerExit
 from .errors import IaError, IaRuntimeError
@@ -102,13 +103,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.isolated and args.compile:
             raise IaRuntimeError("--isolated ne s’applique pas au mode --compile")
         if (args.sandbox or args.isolated) and not args.sandbox_child:
-            command = [
-                sys.executable,
-                "-m",
-                "ia",
-                *arguments,
-                "--sandbox-child",
-            ]
+            command = python_command("ia.cli", *arguments, "--sandbox-child")
             with ExitStack() as stack:
                 sandbox_options = {}
                 if args.sandbox and sys.platform.startswith("linux"):
@@ -184,7 +179,10 @@ def main(argv: list[str] | None = None) -> int:
                 ).interpret(statements, max_steps=args.max_steps)
     except DebuggerExit:
         return 0
-    except (OSError, IaError) as error:
+    except MemoryError:
+        print("ia: mémoire insuffisante", file=sys.stderr)
+        return 1
+    except (OSError, UnicodeError, IaError) as error:
         print(f"ia: {error}", file=sys.stderr)
         return 1
     for line in output:

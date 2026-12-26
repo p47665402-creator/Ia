@@ -724,7 +724,12 @@ class Interpreter:
     def _load_module(self, import_path: str, line: int) -> dict[str, Any]:
         if import_path in {"json", "files", "regex", "dates", "math"}:
             return self._load_standard_module(import_path)
-        candidate = (self.base_dir / import_path).resolve()
+        try:
+            candidate = (self.base_dir / import_path).resolve()
+        except (OSError, ValueError) as error:
+            raise IaRuntimeError(
+                f"Chemin de module invalide (ligne {line})"
+            ) from error
         try:
             candidate.relative_to(self.root_dir)
         except ValueError as error:
@@ -739,7 +744,7 @@ class Interpreter:
             )
         try:
             source = candidate.read_text(encoding="utf-8")
-        except OSError as error:
+        except (OSError, ValueError) as error:
             raise IaRuntimeError(
                 f"Impossible de lire le module '{import_path}' (ligne {line})"
             ) from error
@@ -1472,6 +1477,9 @@ class Interpreter:
         self._require_string(new, "replace", line)
         if old == "":
             raise IaRuntimeError(f"La chaîne recherchée ne peut pas être vide (ligne {line})")
+        runtime.check_length(
+            len(text) + text.count(old) * (len(new) - len(old)), line
+        )
         return text.replace(old, new)
 
     def _builtin_trim(self, arguments: list[Any], line: int) -> str:
@@ -1670,7 +1678,10 @@ class Interpreter:
         text = arguments[0]
         self._require_string(text, "json.parse", line)
         try:
-            return pyjson.loads(text)
+            result = pyjson.loads(text)
+            # Refuse les demi-codets isolés, impossibles à écrire en UTF-8.
+            pyjson.dumps(result, ensure_ascii=False).encode("utf-8")
+            return result
         except (TypeError, ValueError) as error:
             raise IaRuntimeError(f"JSON invalide (ligne {line})") from error
 
@@ -1689,7 +1700,10 @@ class Interpreter:
 
     def _project_path(self, value: Any, name: str, line: int) -> Path:
         self._require_string(value, name, line)
-        candidate = (self.root_dir / value).resolve()
+        try:
+            candidate = (self.root_dir / value).resolve()
+        except (OSError, ValueError) as error:
+            raise IaRuntimeError(f"Chemin invalide (ligne {line})") from error
         try:
             candidate.relative_to(self.root_dir)
         except ValueError as error:
@@ -1703,7 +1717,7 @@ class Interpreter:
         path = self._project_path(arguments[0], "files.read", line)
         try:
             return path.read_text(encoding="utf-8")
-        except OSError as error:
+        except (OSError, ValueError) as error:
             raise IaRuntimeError(
                 f"Impossible de lire le fichier (ligne {line})"
             ) from error
@@ -1715,7 +1729,7 @@ class Interpreter:
         self._require_string(content, "files.write", line)
         try:
             path.write_text(content, encoding="utf-8")
-        except OSError as error:
+        except (OSError, ValueError) as error:
             raise IaRuntimeError(
                 f"Impossible d’écrire le fichier (ligne {line})"
             ) from error

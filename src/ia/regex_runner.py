@@ -3,13 +3,13 @@ from __future__ import annotations
 import copy
 import json
 import math
-import multiprocessing
 import re
 import subprocess
-import sys
 import threading
 from collections import OrderedDict
 from typing import Any
+
+from .child_process import python_command
 
 try:
     import resource
@@ -116,26 +116,6 @@ def _response(
         return "error", str(error)
 
 
-def _worker(
-    connection: Any,
-    operation: str,
-    pattern: str,
-    text: str,
-    replacement: str | None,
-) -> None:
-    try:
-        connection.send(
-            _response(operation, pattern, text, replacement)
-        )
-    except Exception:
-        try:
-            connection.send(("error", "Regex worker failed"))
-        except Exception:
-            pass
-    finally:
-        connection.close()
-
-
 def _handle_response(operation: str, status: str, payload: Any) -> Any:
     if status == "large":
         raise RegexResultTooLargeError(payload)
@@ -165,7 +145,7 @@ def _execute_with_subprocess(
     )
     try:
         process = subprocess.Popen(
-            [sys.executable, "-m", "ia.regex_worker"],
+            python_command("ia.regex_worker"),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -206,44 +186,9 @@ def _execute_regex_uncached(
 ) -> Any:
     if not math.isfinite(timeout) or timeout <= 0:
         raise ValueError("Regex timeout must be positive and finite")
-    methods = multiprocessing.get_all_start_methods()
-    main_path = getattr(sys.modules.get("__main__"), "__file__", "")
-    has_main_file = bool(main_path) and not main_path.startswith("<")
-    if has_main_file and "spawn" in methods:
-        context = multiprocessing.get_context("spawn")
-    elif "fork" in methods:
-        context = multiprocessing.get_context("fork")
-    elif "spawn" in methods:
-        return _execute_with_subprocess(
-            operation, pattern, text, replacement, timeout
-        )
-    else:
-        raise RegexExecutionError("No supported worker start method")
-    receiver, sender = context.Pipe(duplex=False)
-    process = context.Process(
-        target=_worker,
-        args=(sender, operation, pattern, text, replacement),
+    return _execute_with_subprocess(
+        operation, pattern, text, replacement, timeout
     )
-    try:
-        process.start()
-        sender.close()
-        if not receiver.poll(timeout):
-            if process.is_alive():
-                process.kill()
-            process.join()
-            raise RegexTimeoutError("Regex execution timed out")
-        try:
-            status, payload = receiver.recv()
-        except (EOFError, ValueError) as error:
-            raise RegexTimeoutError("Regex worker stopped unexpectedly") from error
-        process.join()
-        return _handle_response(operation, status, payload)
-    finally:
-        receiver.close()
-        sender.close()
-        if process.pid is not None and process.is_alive():
-            process.kill()
-            process.join()
 
 
 def _cached_result(key: tuple) -> Any:

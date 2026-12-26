@@ -11,6 +11,7 @@ from .errors import IaRuntimeError
 
 MAX_CALL_DEPTH = 1000
 MAX_INTEGER_BITS = 1_000_000
+MAX_SEQUENCE_LENGTH = 10_000_000
 _PYTHON_RECURSION_LIMIT = 20_000
 
 
@@ -347,6 +348,11 @@ def unary_operation(operator: str, value: Any, line: int) -> Any:
     raise IaRuntimeError(f"Opérateur unaire inconnu '{operator}'")
 
 
+def check_length(length: int, line: int) -> None:
+    if length > MAX_SEQUENCE_LENGTH:
+        raise IaRuntimeError(f"Chaîne ou tableau trop grand (ligne {line})")
+
+
 def binary_operation(
     operator: str,
     left: Any,
@@ -361,6 +367,12 @@ def binary_operation(
         and left.bit_length() + right.bit_length() > MAX_INTEGER_BITS
     ):
         raise IaRuntimeError(f"Entier trop grand (ligne {line})")
+    if (
+        operator == "PLUS"
+        and isinstance(left, (str, list))
+        and isinstance(right, (str, list))
+    ):
+        check_length(len(left) + len(right), line)
     try:
         return _binary_operation(operator, left, right, line, equal)
     except OverflowError as error:

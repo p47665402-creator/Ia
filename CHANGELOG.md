@@ -16,6 +16,12 @@ Le format suit les conventions de *Keep a Changelog*. Les versions sont synchron
 - Chaque tour de boucle `for` crée une nouvelle variable pour les fonctions qui la capturent (changement de comportement).
 - Dans les dictionnaires, `true`/`false` ne sont plus confondus avec `1`/`0` (changement de comportement).
 
+### Sécurité
+
+- Les processus enfants n’importent plus de modules Python depuis le dossier courant.
+- Les chemins et fichiers invalides, et les demi-codets JSON, produisent des erreurs Ia au lieu de tracebacks.
+- Bornage des chaînes et tableaux produits par `+` et `replace`.
+
 ### Corrigé
 
 - Erreurs Python du lexer sur les chiffres non décimaux et les littéraux trop longs ; ils sont maintenant signalés comme erreurs de syntaxe Ia.

@@ -216,6 +216,7 @@ def _build_rules(source: str, sandbox_root: str, handled: int) -> list[list[obje
     for entry in os.environ.get("PYTHONPATH", "").split(os.pathsep):
         if entry:
             add(entry, _FS_READ)
+    add(Path(__file__).resolve().parent.parent, _FS_READ)
     source_path = Path(source).resolve()
     add(source_path, _FS_READ_FILE, required=True)
     add(source_path.parent, _FS_READ_DIR)
@@ -233,6 +234,8 @@ def is_available() -> bool:
     except SandboxSetupError:
         return False
     probe = (
+        "import sys\n"
+        "if sys.path and sys.path[0] == '': del sys.path[0]\n"
         "import json, os, tempfile\n"
         "from pathlib import Path\n"
         "from ia import linux_sandbox\n"
