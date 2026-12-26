@@ -1,10 +1,38 @@
 from __future__ import annotations
 
+import sys
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Callable
 
 from . import nodes
 from .errors import IaRuntimeError
+
+
+MAX_CALL_DEPTH = 1000
+MAX_INTEGER_BITS = 1_000_000
+_PYTHON_RECURSION_LIMIT = 20_000
+
+
+@contextmanager
+def recursion_guard():
+    """Permet MAX_CALL_DEPTH appels Ia et évite les tracebacks Python."""
+    previous = sys.getrecursionlimit()
+    sys.setrecursionlimit(max(previous, _PYTHON_RECURSION_LIMIT))
+    try:
+        yield
+    except RecursionError as error:
+        raise IaRuntimeError(
+            "Récursion ou imbrication de données trop profonde"
+        ) from error
+    finally:
+        sys.setrecursionlimit(previous)
+
+
+def call_depth_error(line: int) -> IaRuntimeError:
+    return IaRuntimeError(
+        f"Profondeur d’appel maximale dépassée ({MAX_CALL_DEPTH}) (ligne {line})"
+    )
 
 
 class Environment:
@@ -145,7 +173,15 @@ def require_number(value: Any, line: int) -> None:
 FormatCustom = Callable[[Any], str | None]
 
 
-def format_value(value: Any, custom: FormatCustom | None = None) -> str:
+def format_value(
+    value: Any,
+    custom: FormatCustom | None = None,
+    seen: frozenset[int] = frozenset(),
+) -> str:
+    if isinstance(value, (list, dict)):
+        if id(value) in seen:
+            return "[...]" if isinstance(value, list) else "{...}"
+        seen = seen | {id(value)}
     if custom is not None:
         formatted = custom(value)
         if formatted is not None:
@@ -159,23 +195,23 @@ def format_value(value: Any, custom: FormatCustom | None = None) -> str:
     if isinstance(value, str):
         return value
     if isinstance(value, list):
-        return "[" + ", ".join(format_repr(item, custom) for item in value) + "]"
+        return "[" + ", ".join(format_repr(item, custom, seen) for item in value) + "]"
     if isinstance(value, tuple):
         if not value:
             return "()"
-        items = ", ".join(format_repr(item, custom) for item in value)
+        items = ", ".join(format_repr(item, custom, seen) for item in value)
         if len(value) == 1:
             items += ","
         return "(" + items + ")"
     if isinstance(value, dict):
         return "{" + ", ".join(
-            f"{format_repr(key, custom)}: {format_repr(item, custom)}"
+            f"{format_repr(key, custom, seen)}: {format_repr(item, custom, seen)}"
             for key, item in value.items()
         ) + "}"
     if isinstance(value, SetValue):
         if not value.values:
             return "set()"
-        return "{" + ", ".join(format_repr(item, custom) for item in value.values) + "}"
+        return "{" + ", ".join(format_repr(item, custom, seen) for item in value.values) + "}"
     if isinstance(value, Function):
         return f"<fn {value.name}>"
     if isinstance(value, Builtin):
@@ -190,20 +226,27 @@ def format_value(value: Any, custom: FormatCustom | None = None) -> str:
         if is_exception_class(value.klass):
             message = value.fields.get("message")
             if message is not None:
-                return f"{value.klass.name}: {format_value(message, custom)}"
+                return f"{value.klass.name}: {format_value(message, custom, seen)}"
             return value.klass.name
         return f"<{value.klass.name} instance>"
     if isinstance(value, BoundMethod):
         return f"<method {value.function.name}>"
-    return str(value)
+    try:
+        return str(value)
+    except ValueError as error:
+        raise IaRuntimeError("Nombre trop grand pour être affiché") from error
 
 
-def format_repr(value: Any, custom: FormatCustom | None = None) -> str:
+def format_repr(
+    value: Any,
+    custom: FormatCustom | None = None,
+    seen: frozenset[int] = frozenset(),
+) -> str:
     if isinstance(value, str):
         escaped = value.replace("\\", "\\\\").replace('"', '\\"')
         escaped = escaped.replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
         return f'"{escaped}"'
-    return format_value(value, custom)
+    return format_value(value, custom, seen)
 
 
 def set_contains(
@@ -232,7 +275,12 @@ def equal_values(
         )
     if type(left) is not type(right):
         return False
-    if isinstance(left, tuple):
+    if isinstance(left, dict):
+        return left.keys() == right.keys() and all(
+            equal_values(item, right[key], identity_types)
+            for key, item in left.items()
+        )
+    if isinstance(left, (list, tuple)):
         return len(left) == len(right) and all(
             equal_values(a, b, identity_types) for a, b in zip(left, right)
         )
@@ -263,6 +311,26 @@ def unary_operation(operator: str, value: Any, line: int) -> Any:
 
 
 def binary_operation(
+    operator: str,
+    left: Any,
+    right: Any,
+    line: int,
+    equal: Callable[[Any, Any], bool],
+) -> Any:
+    if (
+        operator == "STAR"
+        and isinstance(left, int)
+        and isinstance(right, int)
+        and left.bit_length() + right.bit_length() > MAX_INTEGER_BITS
+    ):
+        raise IaRuntimeError(f"Entier trop grand (ligne {line})")
+    try:
+        return _binary_operation(operator, left, right, line, equal)
+    except OverflowError as error:
+        raise IaRuntimeError(f"Dépassement numérique (ligne {line})") from error
+
+
+def _binary_operation(
     operator: str,
     left: Any,
     right: Any,

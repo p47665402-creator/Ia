@@ -84,7 +84,8 @@ continue_statement = "continue" , ";" ;
 print_statement = "print" , expression , ";" ;
 block = "{" , { statement } , "}" ;
 expression_statement = expression_or_assignment , ";" ;
-expression_or_assignment = expression , [ "=" , expression ] ;
+expression_or_assignment = expression , [ assignment_operator , expression ] ;
+assignment_operator = "=" | "+=" | "-=" | "*=" | "/=" | "%=" ;
 
 expression = or_expression ;
 or_expression = and_expression , { "or" , and_expression } ;
@@ -168,9 +169,11 @@ string =
 string_character = any character except quote, backslash, or newline ;
 escape = "\\" , ( "n" | "r" | "t" | "\\" | '"' | "'" ) ;
 comment = ( "#" | "//" ) , { any character except newline } ;
+block_comment = "/*" , { any character } , "*/" ;  (* non imbriqué *)
 
 (* Semantic constraints
    - The left side of '=' must be a variable, an index, or a property.
+   - A compound assignment target cannot contain a function call.
    - 'try' requires at least one 'catch' or 'finally'.
    - 'catch' without a name binds the error to 'error'.
    - 'for' without a condition uses true; an empty increment is allowed.

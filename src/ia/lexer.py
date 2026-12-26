@@ -60,6 +60,15 @@ SINGLE_CHAR_TOKENS = {
 }
 
 
+COMPOUND_TOKENS = {
+    "+": "PLUS_EQUAL",
+    "-": "MINUS_EQUAL",
+    "*": "STAR_EQUAL",
+    "/": "SLASH_EQUAL",
+    "%": "PERCENT_EQUAL",
+}
+
+
 class Lexer:
     def __init__(self, source: str):
         self.source = source
@@ -99,7 +108,21 @@ class Lexer:
                 while not self._at_end() and self._peek() != "\n":
                     self._advance()
                 continue
+            if char == "/" and self._peek_next() == "*":
+                self._skip_block_comment()
+                continue
             break
+
+    def _skip_block_comment(self) -> None:
+        line = self.line
+        column = self.column
+        end = self.source.find("*/", self.position + 2)
+        if end == -1:
+            raise IaSyntaxError(
+                f"Commentaire non terminé (ligne {line}, colonne {column})"
+            )
+        while self.position < end + 2:
+            self._advance()
 
     def _number(self) -> Token:
         line = self.line
@@ -179,6 +202,8 @@ class Lexer:
         line = self.line
         column = self.column
         char = self._advance()
+        if char in COMPOUND_TOKENS and self._match("="):
+            return Token(COMPOUND_TOKENS[char], char + "=", line, column)
         if char in SINGLE_CHAR_TOKENS:
             return Token(SINGLE_CHAR_TOKENS[char], char, line, column)
         if char == "=":

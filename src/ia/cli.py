@@ -157,7 +157,9 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.vm:
             output = VM(
-                base_dir=source_path.resolve().parent, root_dir=Path.cwd()
+                base_dir=source_path.resolve().parent,
+                root_dir=Path.cwd(),
+                on_print=_emit,
             ).run(compile_program(statements), max_steps=args.max_steps)
         else:
             debugger = Debugger(source=source) if args.debug else None
@@ -178,6 +180,7 @@ def main(argv: list[str] | None = None) -> int:
                     root_dir=root_dir,
                     trace_stream=sys.stderr if args.trace else None,
                     debugger=debugger,
+                    on_print=_emit,
                 ).interpret(statements, max_steps=args.max_steps)
     except DebuggerExit:
         return 0
@@ -187,6 +190,10 @@ def main(argv: list[str] | None = None) -> int:
     for line in output:
         print(line)
     return 0
+
+
+def _emit(line: str) -> None:
+    print(line, flush=True)
 
 
 if __name__ == "__main__":
