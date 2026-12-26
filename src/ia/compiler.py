@@ -22,6 +22,7 @@ class CompiledFunction:
     parameter_types: tuple[str | None, ...] = ()
     return_type: str | None = None
     is_generator: bool = False
+    required: int = 0
 
 
 @dataclass(frozen=True)
@@ -266,6 +267,18 @@ class Compiler:
         self, statement: nodes.FunctionDeclaration | nodes.FunctionExpression
     ) -> CompiledFunction:
         compiler = Compiler(self.function_depth + 1)
+        for index, default in enumerate(statement.defaults):
+            if default is None:
+                continue
+            parameter = statement.parameters[index]
+            skip = JumpSpec()
+            compiler._emit("JUMP_IF_DEFINED", (parameter, skip), default.line)
+            compiler._expression(default)
+            type_name = statement.parameter_types[index]
+            if type_name is not None:
+                compiler._emit("CHECK_TYPE", type_name, default.line)
+            compiler._emit("DEFINE_VAR", parameter, default.line)
+            skip.target = len(compiler.instructions)
         compiler._statement(statement.body)
         name = (
             statement.name
@@ -279,6 +292,8 @@ class Compiler:
             statement.parameter_types,
             statement.return_type,
             self._contains_yield(statement.body),
+            len(statement.parameters)
+            - sum(1 for default in statement.defaults if default is not None),
         )
 
     def _contains_yield(self, node: Any) -> bool:
@@ -334,6 +349,7 @@ class Compiler:
         self._statement(statement.body)
         self.loops.pop()
         increment_start = len(self.instructions)
+        self._emit("COPY_SCOPE", line=statement.line)
         if statement.increment is not None:
             if isinstance(statement.increment, nodes.AssignStatement):
                 self._statement(statement.increment)
@@ -358,6 +374,7 @@ class Compiler:
         start = len(self.instructions)
         iterator_exit = self._emit("ITER_NEXT", line=statement.line)
         if statement.declare:
+            self._emit("COPY_SCOPE", line=statement.line)
             self._emit("DEFINE_VAR", statement.name, statement.line)
         else:
             self._emit("SET_VAR", statement.name, statement.line)

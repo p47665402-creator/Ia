@@ -35,10 +35,46 @@ def call_depth_error(line: int) -> IaRuntimeError:
     )
 
 
+class _BoolKey:
+    """Représente true/false comme clé, distinct de 1/0."""
+
+    def __init__(self, value: bool):
+        self.value = value
+
+
+_BOOL_KEYS = {True: _BoolKey(True), False: _BoolKey(False)}
+
+
+def to_key(value: Any) -> Any:
+    if isinstance(value, bool):
+        return _BOOL_KEYS[value]
+    if isinstance(value, tuple):
+        return tuple(to_key(item) for item in value)
+    return value
+
+
+def from_key(key: Any) -> Any:
+    if isinstance(key, _BoolKey):
+        return key.value
+    if isinstance(key, tuple):
+        return tuple(from_key(item) for item in key)
+    return key
+
+
+def dictionary_keys(value: dict) -> list[Any]:
+    return [from_key(key) for key in value]
+
+
 class Environment:
     def __init__(self, enclosing: Environment | None = None):
         self.values: dict[str, Any] = {}
         self.enclosing = enclosing
+
+    def copy(self) -> Environment:
+        """Nouvelle portée avec les mêmes valeurs, pour un tour de boucle."""
+        environment = Environment(self.enclosing)
+        environment.values = dict(self.values)
+        return environment
 
     def define(self, name: str, value: Any) -> None:
         self.values[name] = value
@@ -71,6 +107,7 @@ class Function:
     parameter_types: tuple[str | None, ...] = ()
     return_type: str | None = None
     owner: ClassValue | None = None
+    defaults: tuple[nodes.Expression | None, ...] = ()
 
 
 @dataclass
@@ -205,7 +242,7 @@ def format_value(
         return "(" + items + ")"
     if isinstance(value, dict):
         return "{" + ", ".join(
-            f"{format_repr(key, custom, seen)}: {format_repr(item, custom, seen)}"
+            f"{format_repr(from_key(key), custom, seen)}: {format_repr(item, custom, seen)}"
             for key, item in value.items()
         ) + "}"
     if isinstance(value, SetValue):
@@ -388,6 +425,30 @@ def check_arity(
     )
 
 
+def check_parameters(
+    name: str,
+    parameters: tuple[str, ...],
+    required: int,
+    count: int,
+    line: int,
+) -> None:
+    if required <= count <= len(parameters):
+        return
+    expected = str(required)
+    if required != len(parameters):
+        expected = f"{required} à {len(parameters)}"
+    raise IaRuntimeError(
+        f"La fonction '{name}' attend {expected} argument(s), reçu {count} "
+        f"(ligne {line})"
+    )
+
+
+def required_parameters(parameters: tuple, defaults: tuple) -> int:
+    if not defaults:
+        return len(parameters)
+    return sum(1 for default in defaults if default is None)
+
+
 def require_integer(value: Any, line: int, message: str = "Entier attendu") -> None:
     if not isinstance(value, int) or isinstance(value, bool):
         raise IaRuntimeError(f"{message} (ligne {line})")
@@ -401,9 +462,12 @@ def get_index(
 ) -> Any:
     if isinstance(object_value, dict):
         try:
-            if index not in object_value:
-                raise IaRuntimeError(f"Clé inconnue '{index}' (ligne {line})")
-            return object_value[index]
+            key = to_key(index)
+            if key not in object_value:
+                raise IaRuntimeError(
+                    f"Clé inconnue '{format_value(index)}' (ligne {line})"
+                )
+            return object_value[key]
         except TypeError as error:
             raise IaRuntimeError(
                 f"Clé de dictionnaire non hachable (ligne {line})"
@@ -433,7 +497,7 @@ def set_index(
         return
     if isinstance(object_value, dict):
         try:
-            object_value[index] = value
+            object_value[to_key(index)] = value
         except TypeError as error:
             raise IaRuntimeError(
                 f"Clé de dictionnaire non hachable (ligne {line})"
@@ -457,6 +521,45 @@ def number_list(
     return value
 
 
+_SEQUENCE_METHODS = frozenset(
+    "len contains reverse map filter reduce sort unique join enumerate zip "
+    "sum min max".split()
+)
+STRING_METHODS = frozenset(
+    "len upper lower trim split replace starts_with ends_with contains reverse".split()
+)
+ARRAY_METHODS = _SEQUENCE_METHODS | {"push", "pop"}
+SET_METHODS = frozenset("len contains add remove map filter".split())
+_FUNCTION_FIRST = frozenset({"map", "filter", "reduce"})
+
+
+def bind_method(
+    receiver: Any, name: str, builtins: dict[str, Builtin]
+) -> Builtin | None:
+    """Traduit valeur.methode(a) en appel de la fonction intégrée."""
+    if isinstance(receiver, str):
+        names = STRING_METHODS
+    elif isinstance(receiver, list):
+        names = ARRAY_METHODS
+    elif isinstance(receiver, tuple):
+        names = _SEQUENCE_METHODS
+    elif isinstance(receiver, SetValue):
+        names = SET_METHODS
+    else:
+        return None
+    if name not in names:
+        return None
+    function = builtins[name].function
+    position = 1 if name in _FUNCTION_FIRST else 0
+
+    def call(arguments: list[Any], line: int) -> Any:
+        full = list(arguments)
+        full.insert(position, receiver)
+        return function(full, line)
+
+    return Builtin(name, call)
+
+
 def iterable_to_list(
     value: Any,
     name: str,
@@ -473,7 +576,7 @@ def iterable_to_list(
     if isinstance(value, SetValue):
         return list(value.values)
     if isinstance(value, dict):
-        return list(value.keys())
+        return dictionary_keys(value)
     if isinstance(value, (list, tuple, str)):
         return list(value)
     raise IaRuntimeError(f"'{name}' attend une collection itérable (ligne {line})")

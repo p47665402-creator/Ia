@@ -154,6 +154,7 @@ class FunctionExpression(Expression):
     line: int
     parameter_types: tuple[str | None, ...] = ()
     return_type: str | None = None
+    defaults: tuple[Expression | None, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -164,6 +165,7 @@ class FunctionDeclaration(Statement):
     line: int
     parameter_types: tuple[str | None, ...] = ()
     return_type: str | None = None
+    defaults: tuple[Expression | None, ...] = ()
 
 
 @dataclass(frozen=True)

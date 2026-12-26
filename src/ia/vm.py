@@ -165,7 +165,7 @@ class _Iterator:
     def __init__(self, iterable: Any, line: int):
         self.iterator = None
         if isinstance(iterable, dict):
-            self.values = list(iterable.keys())
+            self.values = runtime.dictionary_keys(iterable)
         elif isinstance(iterable, SetValue):
             self.values = list(iterable.values)
         elif isinstance(iterable, VMGenerator):
@@ -232,6 +232,11 @@ class VM:
         )
         self.exception_class = self._create_exception_class()
         self._install_builtins()
+        self._builtins = {
+            name: value
+            for name, value in self.globals.values.items()
+            if isinstance(value, Builtin)
+        }
         frames = [
             _Frame(program.instructions, self.globals, base_environment=self.globals)
         ]
@@ -320,6 +325,12 @@ class VM:
                         self.output.append(text)
                     else:
                         self.on_print(text)
+                elif opcode == "JUMP_IF_DEFINED":
+                    name, spec = instruction.arg
+                    if name in frame.environment.values:
+                        frame.ip = spec.target
+                elif opcode == "COPY_SCOPE":
+                    frame.environment = frame.environment.copy()
                 elif opcode == "ENTER_SCOPE":
                     frame.environment = Environment(frame.environment)
                 elif opcode == "LEAVE_SCOPE":
@@ -458,7 +469,7 @@ class VM:
         for index in range(0, len(items), 2):
             key, value = items[index], items[index + 1]
             try:
-                result[key] = value
+                result[runtime.to_key(key)] = value
             except TypeError as error:
                 raise IaRuntimeError(
                     f"Clé de dictionnaire non hachable (ligne {line})"
@@ -492,7 +503,7 @@ class VM:
         if not isinstance(target, dict):
             raise IaRuntimeError(f"Cible de dictionnaire invalide (ligne {line})")
         try:
-            target[key] = value
+            target[runtime.to_key(key)] = value
         except TypeError as error:
             raise IaRuntimeError(
                 f"Clé de dictionnaire non hachable (ligne {line})"
@@ -676,12 +687,13 @@ class VM:
         owner: ClassValue | None = None,
         constructor_instance: Instance | None = None,
     ) -> None:
-        expected = len(function.definition.parameters)
-        if len(arguments) != expected:
-            raise IaRuntimeError(
-                f"La fonction '{function.name}' attend {expected} "
-                f"argument(s), reçu {len(arguments)} (ligne {line})"
-            )
+        runtime.check_parameters(
+            function.name,
+            function.definition.parameters,
+            function.definition.required,
+            len(arguments),
+            line,
+        )
         environment = Environment(function.closure)
         if instance is not None:
             environment.define("this", instance)
@@ -1017,7 +1029,10 @@ class VM:
             if name not in object_value:
                 raise IaRuntimeError(f"Clé inconnue '{name}' (ligne {line})")
             return object_value[name]
-        raise IaRuntimeError(f"Propriété inaccessible (ligne {line})")
+        method = runtime.bind_method(object_value, name, self._builtins)
+        if method is not None:
+            return method
+        raise IaRuntimeError(f"Propriété inaccessible '{name}' (ligne {line})")
 
     def _set_property(
         self, object_value: Any, name: str, value: Any, line: int
@@ -1254,7 +1269,9 @@ class VM:
         if not isinstance(container, (list, tuple, str, dict)):
             raise IaRuntimeError(f"'contains' attend une collection (ligne {line})")
         try:
-            return value in container
+            return (
+                runtime.to_key(value) if isinstance(container, dict) else value
+            ) in container
         except TypeError as error:
             raise IaRuntimeError(f"Valeur de recherche invalide (ligne {line})") from error
 

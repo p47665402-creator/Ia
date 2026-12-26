@@ -99,10 +99,11 @@ class Parser:
         self._consume("SEMICOLON", "';' attendu après la déclaration")
         return nodes.LetStatement(name.value, value, keyword.line, type_annotation)
 
-    def _parameters(self) -> tuple[tuple[str, ...], tuple[str | None, ...]]:
+    def _parameters(self) -> tuple[tuple, tuple, tuple]:
         self._consume("LPAREN", "'(' attendu avant les paramètres")
         parameters = []
         parameter_types = []
+        defaults = []
         names = set()
         if not self._check("RPAREN"):
             while True:
@@ -117,23 +118,35 @@ class Parser:
                 if self._match("COLON"):
                     param_type = self._type_name("Type attendu après ':'")
                 parameter_types.append(param_type)
+                default = None
+                if self._match("EQUAL"):
+                    default = self._expression()
+                elif any(item is not None for item in defaults):
+                    raise self._error(
+                        parameter,
+                        "Un paramètre obligatoire ne peut pas suivre un paramètre par défaut",
+                    )
+                defaults.append(default)
                 if not self._match("COMMA"):
                     break
                 if self._check("RPAREN"):
                     break
         self._consume("RPAREN", "')' attendu après les paramètres")
-        return tuple(parameters), tuple(parameter_types)
+        if all(item is None for item in defaults):
+            defaults = []
+        return tuple(parameters), tuple(parameter_types), tuple(defaults)
 
     def _function(self, keyword: Token) -> nodes.FunctionDeclaration:
         name = self._consume("IDENT", "Nom de fonction attendu")
-        parameters, parameter_types = self._parameters()
+        parameters, parameter_types, defaults = self._parameters()
         return_type = None
         if self._match("COLON"):
             return_type = self._type_name("Type de retour attendu après ':'")
         brace = self._consume("LBRACE", "'{' attendu avant le corps de la fonction")
         body = self._block(brace)
         return nodes.FunctionDeclaration(
-            name.value, parameters, body, keyword.line, parameter_types, return_type
+            name.value, parameters, body, keyword.line, parameter_types, return_type,
+            defaults,
         )
 
     def _export(self, keyword: Token) -> nodes.ExportStatement:
@@ -146,14 +159,14 @@ class Parser:
         return nodes.ExportStatement(declaration, keyword.line)
 
     def _anonymous_function(self, keyword: Token) -> nodes.FunctionExpression:
-        parameters, parameter_types = self._parameters()
+        parameters, parameter_types, defaults = self._parameters()
         return_type = None
         if self._match("COLON"):
             return_type = self._type_name("Type de retour attendu après ':'")
         brace = self._consume("LBRACE", "'{' attendu avant le corps de la fonction")
         body = self._block(brace)
         return nodes.FunctionExpression(
-            parameters, body, keyword.line, parameter_types, return_type
+            parameters, body, keyword.line, parameter_types, return_type, defaults
         )
 
     def _class(
@@ -216,18 +229,23 @@ class Parser:
 
     def _class_method(self, keyword: Token) -> nodes.FunctionDeclaration | nodes.MethodSignature:
         name = self._consume("IDENT", "Nom de méthode attendu")
-        parameters, parameter_types = self._parameters()
+        parameters, parameter_types, defaults = self._parameters()
         return_type = None
         if self._match("COLON"):
             return_type = self._type_name("Type de retour attendu après ':'")
         if self._match("SEMICOLON"):
+            if defaults:
+                raise self._error(
+                    name, "Une signature ne peut pas avoir de valeur par défaut"
+                )
             return nodes.MethodSignature(
                 name.value, parameters, parameter_types, return_type, keyword.line
             )
         brace = self._consume("LBRACE", "'{' attendu avant le corps de la méthode")
         body = self._block(brace)
         return nodes.FunctionDeclaration(
-            name.value, parameters, body, keyword.line, parameter_types, return_type
+            name.value, parameters, body, keyword.line, parameter_types, return_type,
+            defaults,
         )
 
     def _if(self, keyword: Token) -> nodes.IfStatement:

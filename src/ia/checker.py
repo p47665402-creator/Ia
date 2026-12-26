@@ -4,6 +4,7 @@ from dataclasses import dataclass, field, fields, is_dataclass
 from typing import Any
 
 from . import nodes
+from .runtime import required_parameters
 
 
 KNOWN_TYPES = {
@@ -148,6 +149,7 @@ class TypeChecker:
         return FunctionSignature(
             tuple(self._raw_type(type_name) for type_name in parameter_types),
             self._raw_type(declaration.return_type),
+            required_parameters(declaration.parameters, declaration.defaults),
         )
 
     def _register_class(self, statement: nodes.ClassDeclaration) -> None:
@@ -536,7 +538,11 @@ class TypeChecker:
             for parameter_type in parameter_types
         ]
         return_type = self._annotation(declaration.return_type, declaration.line)
-        signature = FunctionSignature(tuple(parameter_types), return_type)
+        signature = FunctionSignature(
+            tuple(parameter_types),
+            return_type,
+            required_parameters(declaration.parameters, declaration.defaults),
+        )
         if return_type not in {None, "none"} and not self._contains_return(
             declaration.body
         ):
@@ -554,14 +560,22 @@ class TypeChecker:
         self.generator_depth = 1 if self._contains_yield(declaration.body) else 0
         self.current_class = class_name
         self._push_scope()
-        for parameter, parameter_type in zip(
-            declaration.parameters, parameter_types
-        ):
-            self._define(parameter, parameter_type)
         if method:
             self._define(
                 "this", f"object<{class_name}>" if class_name else "object"
             )
+        defaults = declaration.defaults or (None,) * len(declaration.parameters)
+        for parameter, parameter_type, default in zip(
+            declaration.parameters, parameter_types, defaults
+        ):
+            if default is not None:
+                self._check_compatible(
+                    parameter_type,
+                    self._infer(default),
+                    default.line,
+                    f"Valeur par défaut de '{parameter}'",
+                )
+            self._define(parameter, parameter_type)
         self._predeclare_statements(list(declaration.body.statements))
         self.return_types.append(return_type)
         for statement in declaration.body.statements:
