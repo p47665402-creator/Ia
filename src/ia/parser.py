@@ -4,6 +4,28 @@ from .tokens import Token
 
 
 MAX_NESTING = 50
+COMPOUND_OPERATORS = {
+    "PLUS_EQUAL": "PLUS",
+    "MINUS_EQUAL": "MINUS",
+    "STAR_EQUAL": "STAR",
+    "SLASH_EQUAL": "SLASH",
+    "PERCENT_EQUAL": "PERCENT",
+}
+
+
+def _has_no_call(expression: nodes.Expression) -> bool:
+    """Indique si une cible peut être évaluée deux fois sans effet de bord."""
+    if isinstance(expression, (nodes.Variable, nodes.Literal)):
+        return True
+    if isinstance(expression, nodes.GetPropertyExpression):
+        return _has_no_call(expression.object)
+    if isinstance(expression, nodes.IndexExpression):
+        return _has_no_call(expression.object) and _has_no_call(expression.index)
+    if isinstance(expression, nodes.UnaryExpression):
+        return _has_no_call(expression.operand)
+    if isinstance(expression, nodes.BinaryExpression):
+        return _has_no_call(expression.left) and _has_no_call(expression.right)
+    return False
 
 
 class Parser:
@@ -336,7 +358,7 @@ class Parser:
 
     def _expression_or_assignment(self) -> nodes.Expression | nodes.AssignStatement:
         expression = self._expression()
-        if self._match("EQUAL"):
+        if self._match("EQUAL", *COMPOUND_OPERATORS):
             operator = self._previous()
             if not isinstance(
                 expression,
@@ -344,6 +366,18 @@ class Parser:
             ):
                 raise self._error(operator, "Cible d’affectation invalide")
             value = self._expression()
+            if operator.type in COMPOUND_OPERATORS:
+                if not _has_no_call(expression):
+                    raise self._error(
+                        operator,
+                        f"'{operator.value}' n’accepte pas d’appel dans sa cible",
+                    )
+                value = nodes.BinaryExpression(
+                    expression,
+                    COMPOUND_OPERATORS[operator.type],
+                    value,
+                    operator.line,
+                )
             return nodes.AssignStatement(expression, value, operator.line)
         return expression
 

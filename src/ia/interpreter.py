@@ -78,7 +78,9 @@ class Interpreter:
         root_dir: str | Path | None = None,
         trace_stream: TextIO | None = None,
         debugger: Debugger | None = None,
+        on_print: Callable[[str], None] | None = None,
     ):
+        self.on_print = on_print
         self.input_stream = sys.stdin if input_stream is None else input_stream
         self.prompt_stream = sys.stdout if prompt_stream is None else prompt_stream
         self.trace_stream = trace_stream
@@ -170,9 +172,10 @@ class Interpreter:
         self.export_stack = []
         self._install_builtins()
         try:
-            self._hoist_functions(statements, self.globals)
-            for statement in statements:
-                self._execute(statement, self.globals)
+            with runtime.recursion_guard():
+                self._hoist_functions(statements, self.globals)
+                for statement in statements:
+                    self._execute(statement, self.globals)
         except ThrowSignal as signal:
             raise IaRuntimeError(
                 f"Exception non capturée: {format_value(signal.value)}"
@@ -282,7 +285,11 @@ class Interpreter:
             return
         if isinstance(statement, nodes.PrintStatement):
             value = self._evaluate(statement.value, environment)
-            self.output.append(format_value(value))
+            text = format_value(value)
+            if self.on_print is None:
+                self.output.append(text)
+            else:
+                self.on_print(text)
             return
         if isinstance(statement, nodes.BlockStatement):
             self._execute_block(statement, environment)
@@ -1056,6 +1063,8 @@ class Interpreter:
                 self._check_type(value, function.parameter_types[i], line)
         if self._contains_yield(function.body):
             return GeneratorValue(self, function, arguments, instance, line)
+        if len(self.call_stack) >= runtime.MAX_CALL_DEPTH:
+            raise runtime.call_depth_error(line)
         local = Environment(function.closure)
         if instance is not None:
             local.define("this", instance)
@@ -1914,6 +1923,9 @@ class GeneratorValue:
         if threading.current_thread() is self.thread:
             raise IaRuntimeError("Itération recursive d’un générateur")
         if self.thread is None:
+            self.caller_stack = list(self.interpreter.call_stack)
+            if len(self.caller_stack) >= runtime.MAX_CALL_DEPTH:
+                raise runtime.call_depth_error(self.line)
             self.commands = queue.Queue()
             self.events = queue.Queue()
             self.thread = threading.Thread(target=self._run, daemon=True)
@@ -1964,6 +1976,7 @@ class GeneratorValue:
                 local.define("__owner", self.function.owner)
             for name, value in zip(self.function.parameters, self.arguments):
                 local.define(name, value)
+            self.interpreter.call_stack[:] = self.caller_stack
             self.interpreter.call_stack.append((self.function.name, self.line))
             self.interpreter.function_depth += 1
             try:
@@ -1989,15 +2002,6 @@ class GeneratorValue:
                 self.interpreter.function_depth -= 1
         except GeneratorClosed:
             self.events.put(("closed", None))
-        except ThrowSignal as signal:
-            self.events.put(
-                (
-                    "error",
-                    IaRuntimeError(
-                        f"Exception non capturée: {format_value(signal.value)}"
-                    ),
-                )
-            )
         except Exception as error:
             self.events.put(("error", error))
         finally:

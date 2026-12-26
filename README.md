@@ -19,6 +19,10 @@ for (let i = 0; i < len(values); i = i + 1) {
 print add(total, 4);
 ```
 
+Les affectations composées `+=`, `-=`, `*=`, `/=` et `%=` sont disponibles (leur cible ne peut pas contenir d’appel), ainsi que les commentaires `#`, `//` et `/* ... */`.
+
+La profondeur d’appel est limitée à 1000 et les multiplications d’entiers à environ un million de bits : au-delà, le programme s’arrête avec une erreur Ia.
+
 Exécutez les exemples complets :
 
 ```bash

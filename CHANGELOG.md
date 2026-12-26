@@ -7,10 +7,16 @@ Le format suit les conventions de *Keep a Changelog*. Les versions sont synchron
 ### Ajouté
 
 - Suite de fuzzing déterministe et bornée pour le lexer, le parser, l’interpréteur, la VM et le validateur natif.
+- Affectations composées `+=`, `-=`, `*=`, `/=`, `%=` et commentaires `/* ... */`.
 
 ### Corrigé
 
 - Erreurs Python du lexer sur les chiffres non décimaux et les littéraux trop longs ; ils sont maintenant signalés comme erreurs de syntaxe Ia.
+- Récursion limitée à environ 150 appels avec l’interpréteur : la limite est désormais de 1000 appels, avec une erreur Ia claire.
+- Les sorties de `print` sont affichées immédiatement par la CLI : elles ne sont plus perdues en cas d’erreur ni placées après les invites de `input`.
+- Tracebacks Python sur les débordements numériques, les grands entiers et les structures cycliques.
+- Une exception lancée dans un générateur conserve sa valeur et reste capturable comme objet.
+- `[1] == [true]` vaut désormais `false`, comme `1 == true`.
 
 ## [0.2.0] — 2026-12-24
 

@@ -4,7 +4,7 @@ import math as pymath
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, TextIO
+from typing import Any, Callable, TextIO
 
 from .compiler import (
     ClassSpec,
@@ -106,12 +106,19 @@ class VMGenerator:
         if self.finished:
             raise StopIteration
         self.started = True
+        if self.vm._generator_depth >= runtime.MAX_CALL_DEPTH:
+            raise IaRuntimeError(
+                f"Profondeur d’appel maximale dépassée ({runtime.MAX_CALL_DEPTH})"
+            )
+        self.vm._generator_depth += 1
         try:
             kind, payload = self.vm._execute_frames([self.frame], generator=self)
         except Exception:
             self.finished = True
             self.frame = None
             raise
+        finally:
+            self.vm._generator_depth -= 1
         if kind == "yield":
             return payload
         self.finished = True
@@ -189,7 +196,10 @@ class VM:
         prompt_stream: TextIO | None = None,
         base_dir: str | Path | None = None,
         root_dir: str | Path | None = None,
+        on_print: Callable[[str], None] | None = None,
     ):
+        self.on_print = on_print
+        self._generator_depth = 0
         self.input_stream = sys.stdin if input_stream is None else input_stream
         self.prompt_stream = sys.stdout if prompt_stream is None else prompt_stream
         self.initial_base_dir = (
@@ -225,7 +235,8 @@ class VM:
         frames = [
             _Frame(program.instructions, self.globals, base_environment=self.globals)
         ]
-        self._execute_frames(frames)
+        with runtime.recursion_guard():
+            self._execute_frames(frames)
         return list(self.output)
 
     def _tick(self) -> None:
@@ -304,7 +315,11 @@ class VM:
                 elif opcode == "POP":
                     frame.stack.pop()
                 elif opcode == "PRINT":
-                    self.output.append(self._format(frame.stack.pop()))
+                    text = self._format(frame.stack.pop())
+                    if self.on_print is None:
+                        self.output.append(text)
+                    else:
+                        self.on_print(text)
                 elif opcode == "ENTER_SCOPE":
                     frame.environment = Environment(frame.environment)
                 elif opcode == "LEAVE_SCOPE":
@@ -680,6 +695,8 @@ class VM:
                 if type_name is not None:
                     self._check_type(value, type_name, line)
             environment.define(name, value)
+        if len(frames) > runtime.MAX_CALL_DEPTH:
+            raise runtime.call_depth_error(line)
         frame = _Frame(
             function.definition.instructions,
             environment,
@@ -849,6 +866,9 @@ class VM:
                 frames.clear()
                 return
             if isinstance(error, ThrowSignal):
+                if generator is not None:
+                    frames.clear()
+                    raise error
                 raise IaRuntimeError(
                     f"Exception non capturée: {self._format(error.value)}"
                 ) from error
