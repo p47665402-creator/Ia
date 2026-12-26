@@ -1,4 +1,3 @@
-import sys
 import unittest
 from unittest import mock
 
@@ -99,30 +98,9 @@ class RegexSecurityTests(unittest.TestCase):
             with regex_runner._REGEX_CACHE_LOCK:
                 regex_runner._REGEX_CACHE.pop(key, None)
 
-    def test_spawn_fallback_without_main_file(self):
-        with mock.patch.object(
-            regex_runner.multiprocessing,
-            "get_all_start_methods",
-            return_value=["spawn"],
-        ):
-            with mock.patch.object(
-                sys.modules["__main__"], "__file__", "<stdin>", create=True
-            ):
-                self.assertTrue(regex_runner.execute_regex("match", "a", "a"))
-
-    def test_spawn_fallback_enforces_timeout(self):
-        with mock.patch.object(
-            regex_runner.multiprocessing,
-            "get_all_start_methods",
-            return_value=["spawn"],
-        ):
-            with mock.patch.object(
-                sys.modules["__main__"], "__file__", "<stdin>", create=True
-            ):
-                with self.assertRaises(regex_runner.RegexTimeoutError):
-                    regex_runner.execute_regex(
-                        "search", "(a+)+$", "a" * 40 + "!"
-                    )
+    def test_worker_enforces_timeout(self):
+        with self.assertRaises(regex_runner.RegexTimeoutError):
+            regex_runner.execute_regex("search", "(a+)+$", "a" * 40 + "!")
 
 
 if __name__ == "__main__":

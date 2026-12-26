@@ -1146,7 +1146,12 @@ class VM:
         if name in {"json", "files", "regex", "dates", "math"}:
             frame.stack.append(self._load_standard_module(name))
             return
-        candidate = (self.base_dir / name).resolve()
+        try:
+            candidate = (self.base_dir / name).resolve()
+        except (OSError, ValueError) as error:
+            raise IaRuntimeError(
+                f"Chemin de module invalide (ligne {instruction.line})"
+            ) from error
         try:
             candidate.relative_to(self.root_dir)
         except ValueError as error:
@@ -1162,7 +1167,7 @@ class VM:
             )
         try:
             source = candidate.read_text(encoding="utf-8")
-        except OSError as error:
+        except (OSError, ValueError) as error:
             raise IaRuntimeError(
                 f"Impossible de lire le module '{name}' (ligne {instruction.line})"
             ) from error

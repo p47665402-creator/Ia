@@ -12,7 +12,7 @@ Les opérations `regex.match`, `regex.search`, `regex.replace` et `regex.split`,
 - résultat : 65 536 caractères ou taille agrégée équivalente, avec une borne anticipée pour l’expansion des remplacements ;
 - `split` : au maximum 4 096 items.
 
-Sur POSIX, lorsque ces limites sont disponibles, le worker impose aussi une limite CPU de cinq secondes, 256 Mio d’espace d’adressage et l’interdiction des core dumps ; le timeout parent reste d’une seconde. Lorsque `spawn` est le seul mode disponible et que l’entrée standard ne fournit pas de fichier principal, un sous-processus Python assure le même worker avec les mêmes bornes, y compris sous Windows. Une expression coûteuse, un motif invalide ou un résultat excessif produit une erreur Ia. Ces protections s’appliquent à l’interpréteur et à la VM. Elles ne remplacent pas une isolation système complète.
+Sur POSIX, lorsque ces limites sont disponibles, le worker impose aussi une limite CPU de cinq secondes, 256 Mio d’espace d’adressage et l’interdiction des core dumps ; le timeout parent reste d’une seconde. Le worker est un sous-processus Python lancé de la même façon sur toutes les plateformes. Une expression coûteuse, un motif invalide ou un résultat excessif produit une erreur Ia. Ces protections s’appliquent à l’interpréteur et à la VM. Elles ne remplacent pas une isolation système complète.
 
 ## `--sandbox` et `--isolated`
 
@@ -26,6 +26,8 @@ Sous Linux, `--sandbox` active en plus un backend **fail-closed** :
 - si un namespace, Landlock ou une règle ne peut pas être établi, le programme enfant n’est pas exécuté et la commande retourne une erreur au lieu de rétrograder silencieusement.
 
 Le répertoire temporaire est créé par le parent afin que la politique Landlock connaisse son chemin exact. `linux_sandbox.is_available()` fournit une sonde de pré-vérification pour les tests et la CI ; elle ne désactive jamais le mode fail-closed de l’exécution.
+
+Les processus enfants (modes `--sandbox` et `--isolated`, worker regex) retirent le dossier courant de `sys.path` avant tout import : un fichier Python placé dans le projet exécuté n’est pas chargé. Les chaînes et tableaux produits par `+` ou `replace` sont limités à 10 millions d’éléments ; `push` et `join` ne le sont pas, seules les limites de processus les bornent.
 
 Le lanceur utilise :
 
