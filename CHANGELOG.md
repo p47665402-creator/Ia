@@ -7,7 +7,14 @@ Le format suit les conventions de *Keep a Changelog*. Les versions sont synchron
 ### Ajouté
 
 - Suite de fuzzing déterministe et bornée pour le lexer, le parser, l’interpréteur, la VM et le validateur natif.
+- Méthodes sur les chaînes, tableaux, tuples et sets (`s.upper()`, `a.push(x)`).
+- Valeurs par défaut des paramètres.
 - Affectations composées `+=`, `-=`, `*=`, `/=`, `%=` et commentaires `/* ... */`.
+
+### Modifié
+
+- Chaque tour de boucle `for` crée une nouvelle variable pour les fonctions qui la capturent (changement de comportement).
+- Dans les dictionnaires, `true`/`false` ne sont plus confondus avec `1`/`0` (changement de comportement).
 
 ### Corrigé
 

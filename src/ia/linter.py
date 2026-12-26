@@ -4,6 +4,7 @@ from dataclasses import dataclass, fields, is_dataclass
 from typing import Any, Iterator
 
 from . import nodes
+from .runtime import to_key
 
 
 @dataclass(frozen=True)
@@ -131,7 +132,7 @@ class Linter:
         self,
         function: nodes.FunctionDeclaration | nodes.FunctionExpression,
     ) -> None:
-        reads = _read_names(function.body)
+        reads = _read_names((function.body, function.defaults))
 
         function_name = getattr(function, "name", "<anonymous>")
         for parameter in function.parameters:
@@ -192,7 +193,7 @@ def _literal_key(node: nodes.Expression) -> Any:
         hash(value)
     except TypeError:
         return _NO_LITERAL_KEY
-    return value
+    return to_key(value)
 
 
 def _module_functions(node: Any) -> Iterator[nodes.FunctionDeclaration]:

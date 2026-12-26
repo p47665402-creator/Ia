@@ -138,6 +138,7 @@ class Interpreter:
                 environment,
                 statement.parameter_types,
                 statement.return_type,
+                defaults=statement.defaults,
             ),
         )
 
@@ -243,6 +244,7 @@ class Interpreter:
             "values": Builtin("values", self._builtin_values),
             "type": Builtin("type", self._builtin_type),
         }
+        self.builtins = builtins
         target = self.globals if environment is None else environment
         for name, builtin in builtins.items():
             target.define(name, builtin)
@@ -330,6 +332,7 @@ class Interpreter:
                     environment,
                     method.parameter_types,
                     method.return_type,
+                    defaults=method.defaults,
                 )
                 for method in statement.methods
             }
@@ -580,6 +583,7 @@ class Interpreter:
                     pass
                 except BreakSignal:
                     break
+                loop_environment = loop_environment.copy()
                 if statement.increment is not None:
                     if isinstance(statement.increment, nodes.AssignStatement):
                         self._execute(statement.increment, loop_environment)
@@ -593,7 +597,7 @@ class Interpreter:
     ) -> None:
         iterable = self._evaluate(statement.iterable, environment)
         if isinstance(iterable, dict):
-            values = list(iterable.keys())
+            values = runtime.dictionary_keys(iterable)
         elif isinstance(iterable, SetValue):
             values = list(iterable.values)
         elif isinstance(iterable, GeneratorValue):
@@ -609,6 +613,7 @@ class Interpreter:
         try:
             for value in values:
                 if statement.declare:
+                    loop_environment = loop_environment.copy()
                     loop_environment.define(statement.name, value)
                 else:
                     loop_environment.assign(statement.name, value, statement.line)
@@ -680,7 +685,7 @@ class Interpreter:
                 key = self._evaluate(key_expression, environment)
                 value = self._evaluate(value_expression, environment)
                 try:
-                    result[key] = value
+                    result[runtime.to_key(key)] = value
                 except TypeError as error:
                     raise IaRuntimeError(
                         f"Clé de dictionnaire non hachable (ligne {expression.line})"
@@ -694,6 +699,7 @@ class Interpreter:
                 environment,
                 expression.parameter_types,
                 expression.return_type,
+                defaults=expression.defaults,
             )
         if isinstance(expression, nodes.UnaryExpression):
             return self._unary(expression, environment)
@@ -865,7 +871,7 @@ class Interpreter:
     ) -> list[Any]:
         iterable = self._evaluate(expression.iterable, environment)
         if isinstance(iterable, dict):
-            values = list(iterable.keys())
+            values = runtime.dictionary_keys(iterable)
         elif isinstance(iterable, SetValue):
             values = list(iterable.values)
         elif isinstance(iterable, GeneratorValue):
@@ -894,7 +900,7 @@ class Interpreter:
     ) -> dict[Any, Any]:
         iterable = self._evaluate(expression.iterable, environment)
         if isinstance(iterable, dict):
-            values = list(iterable.keys())
+            values = runtime.dictionary_keys(iterable)
         elif isinstance(iterable, SetValue):
             values = list(iterable.values)
         elif isinstance(iterable, GeneratorValue):
@@ -916,7 +922,7 @@ class Interpreter:
             key = self._evaluate(expression.key, iteration_environment)
             item = self._evaluate(expression.value, iteration_environment)
             try:
-                result[key] = item
+                result[runtime.to_key(key)] = item
             except TypeError as error:
                 raise IaRuntimeError(
                     f"Clé de dictionnaire non hachable (ligne {expression.line})"
@@ -967,7 +973,10 @@ class Interpreter:
                     f"Clé inconnue '{name}' (ligne {line})"
                 )
             return object_value[name]
-        raise IaRuntimeError(f"Propriété inaccessible (ligne {line})")
+        method = runtime.bind_method(object_value, name, self.builtins)
+        if method is not None:
+            return method
+        raise IaRuntimeError(f"Propriété inaccessible '{name}' (ligne {line})")
 
     def _set_property(
         self, object_value: Any, name: str, value: Any, line: int
@@ -1053,11 +1062,13 @@ class Interpreter:
         instance: Instance | None = None,
         owner: ClassValue | None = None,
     ) -> Any:
-        if len(arguments) != len(function.parameters):
-            raise IaRuntimeError(
-                f"La fonction '{function.name}' attend {len(function.parameters)} "
-                f"argument(s), reçu {len(arguments)} (ligne {line})"
-            )
+        runtime.check_parameters(
+            function.name,
+            function.parameters,
+            runtime.required_parameters(function.parameters, function.defaults),
+            len(arguments),
+            line,
+        )
         for i, value in enumerate(arguments):
             if i < len(function.parameter_types) and function.parameter_types[i] is not None:
                 self._check_type(value, function.parameter_types[i], line)
@@ -1078,6 +1089,7 @@ class Interpreter:
         self.function_depth += 1
         try:
             try:
+                self._bind_defaults(function, len(arguments), local)
                 self._execute_block(function.body, local)
             except ReturnSignal as signal:
                 if function.return_type is not None:
@@ -1090,6 +1102,17 @@ class Interpreter:
             self.call_stack.pop()
             self.function_depth -= 1
             self.loop_depth = previous_loop_depth
+
+    def _bind_defaults(
+        self, function: Function, count: int, local: Environment
+    ) -> None:
+        for index in range(count, len(function.parameters)):
+            default = function.defaults[index]
+            value = self._evaluate(default, local)
+            type_name = function.parameter_types[index]
+            if type_name is not None:
+                self._check_type(value, type_name, default.line)
+            local.define(function.parameters[index], value)
 
     def _unary(
         self, expression: nodes.UnaryExpression, environment: Environment
@@ -1419,7 +1442,9 @@ class Interpreter:
         if not isinstance(container, (list, tuple, str, dict)):
             raise IaRuntimeError(f"'contains' attend une collection (ligne {line})")
         try:
-            return value in container
+            return (
+                runtime.to_key(value) if isinstance(container, dict) else value
+            ) in container
         except TypeError as error:
             raise IaRuntimeError(f"Valeur de recherche invalide (ligne {line})") from error
 
@@ -1844,7 +1869,7 @@ class Interpreter:
         self._arity("keys", arguments, line, 1)
         if not isinstance(arguments[0], dict):
             raise IaRuntimeError(f"'keys' attend un dictionnaire (ligne {line})")
-        return list(arguments[0].keys())
+        return runtime.dictionary_keys(arguments[0])
 
     def _builtin_values(self, arguments: list[Any], line: int) -> list[Any]:
         self._arity("values", arguments, line, 1)
@@ -1981,6 +2006,9 @@ class GeneratorValue:
             self.interpreter.function_depth += 1
             try:
                 try:
+                    self.interpreter._bind_defaults(
+                        self.function, len(self.arguments), local
+                    )
                     self.interpreter._execute_block(self.function.body, local)
                 except ReturnSignal as signal:
                     if self.function.return_type is not None:

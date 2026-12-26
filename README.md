@@ -21,6 +21,12 @@ print add(total, 4);
 
 Les affectations composées `+=`, `-=`, `*=`, `/=` et `%=` sont disponibles (leur cible ne peut pas contenir d’appel), ainsi que les commentaires `#`, `//` et `/* ... */`.
 
+Les paramètres peuvent avoir une valeur par défaut, évaluée à chaque appel : `fn saluer(nom = "Poi") { ... }`.
+
+Les chaînes, tableaux, tuples et sets ont des méthodes : `"ab".upper()`, `valeurs.push(1)`, `valeurs.map(f)`. Les dictionnaires n’en ont pas : `d.nom` désigne toujours la clé `"nom"`.
+
+Chaque tour de boucle a sa propre variable : une fonction créée dans la boucle garde la valeur de son tour. Dans un dictionnaire, `true` et `1` sont deux clés différentes.
+
 La profondeur d’appel est limitée à 1000 et les multiplications d’entiers à environ un million de bits : au-delà, le programme s’arrête avec une erreur Ia.
 
 Exécutez les exemples complets :
