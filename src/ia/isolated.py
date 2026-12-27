@@ -110,7 +110,7 @@ def run_isolated(
     ):
         raise ValueError("La borne de sortie doit être un entier strictement positif")
     environment = _child_environment()
-    child_setup = _limit_child_resources
+    child_setup = _limit_child_resources if sys.platform.startswith("linux") else None
     if linux_sandbox:
         if (
             linux_backend is None
