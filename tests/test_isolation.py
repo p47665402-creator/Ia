@@ -62,6 +62,15 @@ class IsolationTests(unittest.TestCase):
         self.assertEqual(arguments["stdin"], subprocess.DEVNULL)
         self.assertTrue(arguments["close_fds"])
 
+    def test_isolated_does_not_use_preexec_on_macos(self):
+        with mock.patch("ia.isolated.sys.platform", "darwin"), mock.patch(
+            "ia.isolated.subprocess.Popen", side_effect=OSError("arrêt")
+        ) as popen:
+            with redirect_stderr(io.StringIO()):
+                result = run_isolated(["python"])
+        self.assertEqual(result, 1)
+        self.assertIsNone(popen.call_args.kwargs["preexec_fn"])
+
     def test_isolated_environment_is_minimal(self):
         with mock.patch.dict(
             os.environ, {"PATH": "/usr/bin", "IA_SECRET": "secret"}, clear=True

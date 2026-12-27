@@ -44,7 +44,7 @@ class RegexResultTooLargeError(RegexExecutionError):
 
 
 def _limit_worker_resources() -> None:
-    if resource is None:
+    if resource is None or sys.platform.startswith("darwin"):
         return
     limits = (
         ("RLIMIT_CPU", (_WORKER_CPU_SECONDS, _WORKER_CPU_SECONDS)),
