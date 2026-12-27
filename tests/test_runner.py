@@ -43,6 +43,12 @@ class RunnerTests(unittest.TestCase):
 
 
 class NativePortabilityTests(unittest.TestCase):
+    def test_native_support_accepts_x86_64_aliases(self):
+        with mock.patch("ia_native.runner.platform.system", return_value="Linux"), mock.patch(
+            "ia_native.runner.platform.machine", return_value="x86-64"
+        ):
+            self.assertTrue(is_native_supported())
+
     def test_unsupported_platform_has_a_controlled_error(self):
         program = validate_program(generate_program([]))
         with mock.patch("ia_native.runner.platform.system", return_value="Darwin"):

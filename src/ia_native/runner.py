@@ -175,6 +175,7 @@ def is_native_supported() -> bool:
     return platform.system() == "Linux" and platform.machine().lower() in {
         "x86_64",
         "amd64",
+        "x86-64",
     }
 
 
