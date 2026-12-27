@@ -15,6 +15,23 @@ def run(source, vm=False):
 
 
 class RegexSecurityTests(unittest.TestCase):
+    def test_macos_worker_limits_skip_address_space_only(self):
+        if regex_runner.resource is None:
+            self.skipTest("resource indisponible")
+        fake_resource = mock.Mock()
+        fake_resource.RLIMIT_CPU = object()
+        fake_resource.RLIMIT_AS = object()
+        fake_resource.RLIMIT_CORE = object()
+        fake_resource.setrlimit = mock.Mock()
+        with mock.patch.object(regex_runner, "resource", fake_resource), mock.patch.object(
+            regex_runner.sys, "platform", "darwin"
+        ):
+            regex_runner._limit_worker_resources()
+        limited_names = [call.args[0] for call in fake_resource.setrlimit.call_args_list]
+        self.assertIn(fake_resource.RLIMIT_CPU, limited_names)
+        self.assertIn(fake_resource.RLIMIT_CORE, limited_names)
+        self.assertNotIn(fake_resource.RLIMIT_AS, limited_names)
+
     def test_regular_expressions_work_in_both_modes(self):
         source = """
         let regex = import "regex";

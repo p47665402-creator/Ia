@@ -44,16 +44,20 @@ class RegexResultTooLargeError(RegexExecutionError):
 
 
 def _limit_worker_resources() -> None:
-    if resource is None or sys.platform.startswith("darwin"):
+    if resource is None:
         return
     limits = (
         ("RLIMIT_CPU", (_WORKER_CPU_SECONDS, _WORKER_CPU_SECONDS)),
-        (
-            "RLIMIT_AS",
-            (_MAX_WORKER_ADDRESS_SPACE, _MAX_WORKER_ADDRESS_SPACE),
-        ),
         ("RLIMIT_CORE", (0, 0)),
     )
+    if not sys.platform.startswith("darwin"):
+        limits = (
+            (
+                "RLIMIT_AS",
+                (_MAX_WORKER_ADDRESS_SPACE, _MAX_WORKER_ADDRESS_SPACE),
+            ),
+            *limits,
+        )
     for name, value in limits:
         limit = getattr(resource, name, None)
         if limit is not None:
